@@ -1,0 +1,15 @@
+# Fuentes y material de referencia: NUNCA se suben
+data/raw/
+referencia/
+*.xlsx
+*.xlsm
+*.pbix
+~$*
+
+# Python y sistema
+__pycache__/
+*.pyc
+.venv/
+Thumbs.db
+desktop.ini
+.DS_Store
