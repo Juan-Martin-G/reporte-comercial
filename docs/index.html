@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>Reporte Comercial GEMCO</title>
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <a class="saltar" href="#contenido">Ir al contenido</a>
+
+  <header class="cabecera">
+    <img class="logo" src="assets/img/gemco-blanco.png" alt="GEMCO Medical Solutions" width="143" height="34">
+    <div class="cabecera-texto">
+      <h1>Reporte Comercial <span class="sep" aria-hidden="true">|</span> <span id="semana">…</span></h1>
+      <p id="corte" class="cabecera-sub"></p>
+    </div>
+    <p class="confidencial">DASHBOARD CONFIDENCIAL PROPIEDAD DE GEMCO S.A.</p>
+  </header>
+
+  <nav id="nav" class="nav" aria-label="Secciones del reporte"></nav>
+
+  <main id="contenido" tabindex="-1">
+    <div id="avisos"></div>
+    <div id="errores" role="alert"></div>
+    <section id="seccion" aria-live="polite"></section>
+    <footer class="pie">
+      <p>DASHBOARD CONFIDENCIAL PROPIEDAD DE GEMCO S.A. Queda prohibido su uso y distribución sin la autorización expresa de GEMCO S.A.</p>
+      <p id="pie-fuente"></p>
+    </footer>
+  </main>
+
+  <noscript><p class="sin-js">Este panel necesita JavaScript para mostrar los datos.</p></noscript>
+
+  <!--
+    PANTALLA DE ACCESO (pendiente): cuando esté disponible referencia/acceso-email.js, copiarlo a
+    docs/assets/js/acceso-email.js y cargarlo aquí, antes de app.js. El panel parte con Panel.iniciar();
+    si el script de acceso necesita controlar el arranque, basta con definir window.PANEL_ESPERA_ACCESO = true
+    antes de app.js y llamar a Panel.iniciar() cuando el correo quede validado.
+  -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js" defer></script>
+  <script src="assets/js/calculos.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+  <script src="assets/js/secciones.js" defer></script>
+</body>
+</html>

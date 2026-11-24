@@ -133,6 +133,8 @@ Imprimir un reporte al final. Un error detiene el build; una advertencia no.
 9. **TecService** (P34–P40): casos abiertos (cantidad, media de días abiertos, días desde última gestión por propietario, tabla por cliente); casos históricos (cantidad, media de días, propietario con menor y mayor media, por unidad de negocio, top 10 clientes; filtros Año, Mes, Propietario); oportunidades (pipeline por etapa y línea, brecha sin stock, pipeline en ejecución); brechas por ejecutivo (facturado mes, facturado a la fecha, por facturar del mes); contratos (contratos a ejecutar, $ a facturar, por coordinador y vendedor técnico).
 10. **Pipeline** (P16–P27) y **Inventario** (P29–P32): galería de las imágenes de `laminas/<seccion>/`, ordenadas por prefijo NN, título derivado del nombre del archivo, con zoom táctil en móvil. `build.py` las copia a `docs/laminas/` y las lista en el manifest.
 
+Casos abiertos (decisión de Juan Martín, 12-11-2026): se cuentan como abiertos los casos de `Ts_Seguimiento_de_Casos` con Estado distinto de "Cerrado". Diferencia con el PBI: su tarjeta de P34 no filtra por Estado y muestra las 807 filas de la tabla (799 cerradas) con media de 3,23 días; con el criterio del panel, en el corte del 06-11-2026 son 8 casos.
+
 No migrar: P07 y P09 (ocultas en el PBI), el instructivo (reemplazarlo por ayudas breves en los filtros).
 
 ## Flujo semanal (README)
