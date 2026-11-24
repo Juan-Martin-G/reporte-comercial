@@ -1,24 +1,24 @@
 {
-  "generado": "2026-11-12T18:22:58",
+  "generado": "2026-11-24T10:15:51",
   "fuentes": {
     "facturacion": {
-      "archivo": "20261106 Facturacion.xlsx",
-      "fecha_prefijo": "2026-11-06",
-      "modificado": "2026-11-12T18:12:56"
+      "archivo": "20261120 Facturacion.xlsx",
+      "fecha_prefijo": "2026-11-20",
+      "modificado": "2026-11-20T13:19:13"
     },
     "visitas": {
-      "archivo": "20261106 Visitas.xlsx",
-      "fecha_prefijo": "2026-11-06",
-      "modificado": "2026-11-06T12:05:18"
+      "archivo": "20261120 Visitas.xlsx",
+      "fecha_prefijo": "2026-11-20",
+      "modificado": "2026-11-20T13:13:42"
     }
   },
-  "fecha_corte": "2026-11-06",
+  "fecha_corte": "2026-11-20",
   "semana_corte": {
-    "desde": "2026-11-02",
-    "hasta": "2026-11-06",
-    "texto": "02-06 de Noviembre del 2026"
+    "desde": "2026-11-16",
+    "hasta": "2026-11-20",
+    "texto": "16-20 de Noviembre del 2026"
   },
-  "fecha_calculo": "2026-11-12",
+  "fecha_calculo": "2026-11-20",
   "anio_en_curso": 2026,
   "tablas": {
     "facturacion": {
@@ -27,7 +27,7 @@
       "hoja": "Facturacion a Fecha",
       "rango": "A1:AY22602",
       "filas_excel": 22601,
-      "filas": 21749,
+      "filas": 22082,
       "columnas": [
         "_fila",
         "Fecha",
@@ -45,7 +45,7 @@
         "Total Linea Venta",
         "Total Costo Linea"
       ],
-      "bytes": 1552535
+      "bytes": 1582837
     },
     "provisiones": {
       "archivo": "provisiones.json",
@@ -78,7 +78,7 @@
         "Mes",
         "Valor"
       ],
-      "bytes": 53621
+      "bytes": 53632
     },
     "lineas_ytd": {
       "archivo": "lineas_ytd.json",
@@ -106,7 +106,7 @@
         "Delta Año Anterior (%)",
         "PPTO Anual"
       ],
-      "bytes": 19492
+      "bytes": 19537
     },
     "semanal": {
       "archivo": "semanal.json",
@@ -137,7 +137,7 @@
         "Delta ($) (vs Mismo Mes AA)",
         "Delta (%) (vs Mismo Mes AA)"
       ],
-      "bytes": 3513
+      "bytes": 3975
     },
     "publico_privado": {
       "archivo": "publico_privado.json",
@@ -157,7 +157,7 @@
         "% Privado",
         "TOTAL"
       ],
-      "bytes": 5107
+      "bytes": 5071
     },
     "ts_casos_abiertos": {
       "archivo": "ts_casos_abiertos.json",
@@ -175,15 +175,15 @@
         "Propietario del caso",
         "Estado"
       ],
-      "bytes": 75726
+      "bytes": 75742
     },
     "ts_casos_historicos": {
       "archivo": "ts_casos_historicos.json",
       "tabla": "Ts_Casos_Historicos",
       "hoja": "TecService",
-      "rango": "P6:AA3095",
-      "filas_excel": 3089,
-      "filas": 3089,
+      "rango": "P6:AA3209",
+      "filas_excel": 3203,
+      "filas": 3203,
       "columnas": [
         "_fila",
         "Número del caso",
@@ -193,7 +193,7 @@
         "Propietario del caso",
         "Área o Unidad de Negocio"
       ],
-      "bytes": 359609
+      "bytes": 372663
     },
     "ts_oportunidades": {
       "archivo": "ts_oportunidades.json",
@@ -201,7 +201,7 @@
       "hoja": "TecService",
       "rango": "AD6:AN1043",
       "filas_excel": 1037,
-      "filas": 941,
+      "filas": 995,
       "columnas": [
         "_fila",
         "Importe",
@@ -210,7 +210,7 @@
         "Propietario de oportunidad",
         "Nro Orden de Compra"
       ],
-      "bytes": 90974
+      "bytes": 96890
     },
     "ts_oportunidades_por_facturar": {
       "archivo": "ts_oportunidades_por_facturar.json",
@@ -218,13 +218,13 @@
       "hoja": "TecService",
       "rango": "BG6:BR55",
       "filas_excel": 49,
-      "filas": 26,
+      "filas": 20,
       "columnas": [
         "_fila",
         "Monto adjudicado (convertido)",
         "Propietario de oportunidad"
       ],
-      "bytes": 979
+      "bytes": 798
     },
     "ts_oportunidades_mes": {
       "archivo": "ts_oportunidades_mes.json",
@@ -232,7 +232,7 @@
       "hoja": "TecService",
       "rango": "CV6:DF154",
       "filas_excel": 148,
-      "filas": 27,
+      "filas": 49,
       "columnas": [
         "_fila",
         "Monto Facturación Neto",
@@ -240,22 +240,22 @@
         "Nro Orden de Compra",
         "Propietario de oportunidad"
       ],
-      "bytes": 1545
+      "bytes": 2726
     },
     "ts_oportunidades_a_la_fecha": {
       "archivo": "ts_oportunidades_a_la_fecha.json",
       "tabla": "Ts_Oportunidades_a_la_fecha",
       "hoja": "TecService",
-      "rango": "DI6:DP1159",
-      "filas_excel": 1153,
-      "filas": 1153,
+      "rango": "DI6:DP1182",
+      "filas_excel": 1176,
+      "filas": 1176,
       "columnas": [
         "_fila",
         "Monto Facturación Neto",
         "Factura Número",
         "Propietario de oportunidad"
       ],
-      "bytes": 45147
+      "bytes": 46048
     },
     "ts_ejecucion_contratos": {
       "archivo": "ts_ejecucion_contratos.json",
@@ -278,14 +278,14 @@
       "hoja": "TecService",
       "rango": "CI6:CS51",
       "filas_excel": 45,
-      "filas": 35,
+      "filas": 36,
       "columnas": [
         "_fila",
         "Facturación Neta Mes",
         "Coordinador de la cuenta",
         "Vendedor Técnico"
       ],
-      "bytes": 2168
+      "bytes": 2219
     },
     "visitas": {
       "archivo": "visitas.json",
@@ -310,7 +310,7 @@
         "KPI Visitas Diarias",
         "Meta Visitas"
       ],
-      "bytes": 19324
+      "bytes": 19413
     }
   },
   "totales_control": {
@@ -319,7 +319,7 @@
       "Factura": {
         "2024": 8127053307.089999,
         "2025": 9832786888.749998,
-        "2026": 7821026059.760007
+        "2026": 7956632498.760007
       },
       "Provisión": {
         "sin fecha": -135908305.875
@@ -329,14 +329,14 @@
       "Factura": {
         "2024": 1548362999.6000004,
         "2025": 1479278344.0000002,
-        "2026": 1389220927.0399997
+        "2026": 1471275946.0099998
       }
     },
     "filas": {
       "Factura": {
         "2024": 7996,
         "2025": 7119,
-        "2026": 6634
+        "2026": 6967
       },
       "Provisión": {
         "sin fecha": 12
@@ -346,9 +346,11 @@
   "validaciones": {
     "errores": [],
     "advertencias": [
-      "Tabla1: 5 factura(s) con Catalogo = \"Sin Catalogar\"; monto CLP 0.",
-      "Tabla1: 5 factura(s) con Empresa 3 vacía o #N/A; monto CLP 0.",
-      "Fecha de cálculo del Excel 12-11-2026 (Real_PPTO!K162, J163) fuera de la semana de corte (02-11-2026 al 08-11-2026; corte = 06-11-2026): la fecha de cálculo cae en S2 y el corte en S1; el PPTO acumulado al mes (suavizado por día) y sus deltas están calculados a la fecha de cálculo, no a la de corte.",
+      "Tabla1: 14 factura(s) con Catalogo = \"Sin Catalogar\"; monto CLP 0.",
+      "Tabla1: 14 factura(s) con Empresa 3 vacía o #N/A; monto CLP 0.",
+      "Ingresos_Por_Semana: '$ (vs Mismo Mes AA)' supera la facturación de noviembre del año anterior en 16 de 16 filas (¿la fórmula acumula más de un mes?).",
+      "Ingresos_Por_Semana (Real_PPTO!A143:T159): la fórmula de 'Delta (%) (vs PPTO)' no es igual en todas las filas: 2 fila(s) distinta(s) de la que usan 14 filas (ej. fila 145 MMQ: =+IFERROR(M145/L145,\"\")).",
+      "Ingresos_Por_Semana (Real_PPTO!A143:T159): la fórmula de 'Delta (%) (vs Mes Anterior)' no es igual en todas las filas: 3 fila(s) distinta(s) de la que usan 13 filas (ej. fila 144 Ingresos Recurrentes: =+IFERROR(P144/O144,0)).",
       "laminas/pipeline/ no tiene imágenes; la sección quedará vacía en el panel.",
       "laminas/inventario/ no tiene imágenes; la sección quedará vacía en el panel."
     ]

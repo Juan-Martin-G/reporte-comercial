@@ -112,6 +112,8 @@ Imprimir un reporte al final. Un error detiene el build; una advertencia no.
 5. ADVERTENCIA: fecha de cálculo del Excel distinta de la semana de corte. Las tablas resumen usan TODAY(); la fecha de cálculo es el valor cacheado de `=TODAY()` en la hoja Real_PPTO (cerca de la fila 163). La fecha de corte es max(Fecha) de facturas en `Tabla1`.
 6. Escribir `docs/data/manifest.json` con: archivo fuente y su fecha, fecha de corte, fecha de cálculo, filas por tabla, totales de control (Σ ingresos por año y tipo) y lista de advertencias. El panel muestra fecha de corte y fuente en el encabezado, y la advertencia de fecha de cálculo (validación 5) en forma visible.
 7. ERROR: la columna "Propietario de oportunidad" de cualquier tabla exportada contiene fechas (encabezados corridos respecto de los datos; ocurrió en `Ts_Brecha_Oportunidades_Por_Fact`). Se corrige en el Excel.
+8. ADVERTENCIA: en `Ingresos_Por_Semana`, "$ (vs Mismo Mes AA)" mayor que Σ `Tabla1` (Tipo=Factura) del mismo mes del año anterior. Mes actual = mes de la fecha de cálculo. Líneas contra su Catalogo; subtotales contra la suma de sus líneas (Recurrentes/No Recurrentes por Empresa y por la columna Linea de Negocio de Tabla1; "Ingresos Totales (X)" por Empresa X). Detecta fórmulas que acumulan varios meses.
+9. ADVERTENCIA: en `Ingresos_Por_Semana`, alguna columna "Delta (%)" no tiene la misma fórmula en todas las filas (se comparan las fórmulas con las filas relativas normalizadas). Lista las filas que difieren de la mayoría.
 
 ## Panel (docs/index.html)
 
@@ -133,7 +135,9 @@ Imprimir un reporte al final. Un error detiene el build; una advertencia no.
 9. **TecService** (P34–P40): casos abiertos (cantidad, media de días abiertos, días desde última gestión por propietario, tabla por cliente); casos históricos (cantidad, media de días, propietario con menor y mayor media, por unidad de negocio, top 10 clientes; filtros Año, Mes, Propietario); oportunidades (pipeline por etapa y línea, brecha sin stock, pipeline en ejecución); brechas por ejecutivo (facturado mes, facturado a la fecha, por facturar del mes); contratos (contratos a ejecutar, $ a facturar, por coordinador y vendedor técnico).
 10. **Pipeline** (P16–P27) y **Inventario** (P29–P32): galería de las imágenes de `laminas/<seccion>/`, ordenadas por prefijo NN, título derivado del nombre del archivo, con zoom táctil en móvil. `build.py` las copia a `docs/laminas/` y las lista en el manifest.
 
-Casos abiertos (decisión de Juan Martín, 12-11-2026): se cuentan como abiertos los casos de `Ts_Seguimiento_de_Casos` con Estado distinto de "Cerrado". Diferencia con el PBI: su tarjeta de P34 no filtra por Estado y muestra las 807 filas de la tabla (799 cerradas) con media de 3,23 días; con el criterio del panel, en el corte del 06-11-2026 son 8 casos.
+Casos abiertos (decisión de Juan Martín, 24-11-2026): se cuentan como abiertos los casos de `Ts_Seguimiento_de_Casos` con Estado distinto de "Cerrado" y Propietario del caso distinto de "Gestión de Casos" y "Arquitectura Seidor" (la exclusión de propietarios es la del gráfico de P34). Diferencia con el PBI: el .pbix del 20-11-2026 no filtra por Estado en P34 (ni a nivel de informe, página o visual); su tarjeta cuenta todas las filas con cliente no vacío (806 de 807, 799 cerradas). Con el criterio del panel, en el corte del 20-11-2026 son 8 casos (1 sin cliente).
+
+Decisiones de diseño aceptadas (24-11-2026): MM$ con un decimal; color fijo por línea de negocio (8 tonos de la paleta validada; REAS, Trazabilidad y Otros en gris); los donuts del Resumen usan Total YTD y lo dicen en el título ("Total YTD = facturación + provisiones + guías"); "Facturación por empresa" lleva un bloque "Total empresas" que el PBI no tiene.
 
 No migrar: P07 y P09 (ocultas en el PBI), el instructivo (reemplazarlo por ayudas breves en los filtros).
 

@@ -86,7 +86,7 @@ T1_FACTURAS = [  # columnas que van a facturacion.json
 T1_PROVISIONES = [  # columnas que van a provisiones.json
     ("Catalogo", T), ("Empresa 3", T), ("Total Linea Venta", N),
 ]
-T1_SOLO_VALIDACION = ["Tipo", "Dia"]  # se leen para validar/clasificar, no se exportan
+T1_SOLO_VALIDACION = ["Tipo", "Dia", "Linea de Negocio"]  # se leen para validar/clasificar, no se exportan
 T1_DICCIONARIOS = ["Fecha", "Semana", "Empresa 3", "Catalogo", "Tipo Cliente", "Nombre Cliente",
                    "Marca", "Nombre Producto"]  # se codifican como índice para bajar el peso
 
@@ -534,6 +534,14 @@ def procesar_tabla1(wb, defs, rep: Reporte):
             cat = v[ix["Catalogo"]]
             por_linea[(cat.strip() if isinstance(cat, str) else cat, f.year, f.month)] += v[ix["Total Linea Venta"]]
 
+    # Recurrencia de cada Catalogo según la columna "Linea de Negocio" de Tabla1 (para la validación 8)
+    conteo_rec = defaultdict(lambda: defaultdict(int))
+    for n, v in facturas:
+        cat, rec = v[ix["Catalogo"]], v[ix["Linea de Negocio"]]
+        if isinstance(cat, str) and isinstance(rec, str) and rec.strip():
+            conteo_rec[cat.strip()][rec.strip()] += 1
+    recurrencia = {cat: max(x, key=x.get) for cat, x in conteo_rec.items()}
+
     fechas = [v[ix["Fecha"]] for _, v in facturas]
     fecha_corte = max(fechas).date() if isinstance(max(fechas), dt.datetime) else max(fechas)
 
@@ -555,7 +563,7 @@ def procesar_tabla1(wb, defs, rep: Reporte):
                             columnas=cols_p, filas=filas_p),
     }
     meta = dict(filas_excel=n_excel, vacias=vacias, relleno=relleno)
-    return salidas, meta, totales, por_linea, fecha_corte
+    return salidas, meta, totales, por_linea, fecha_corte, recurrencia
 
 
 # --------------------------------------------------------------------------------------
@@ -633,18 +641,14 @@ def validar_real_vs_tabla1(rep: Reporte, ancho: dict, por_linea: dict, anio: int
 # --------------------------------------------------------------------------------------
 
 
-def leer_fecha_calculo(path: Path, wb_valores, hoja: str):
-    """Busca celdas con =TODAY() en la hoja y devuelve [(celda, valor cacheado)]."""
-    wb_f = openpyxl.load_workbook(path, read_only=True, data_only=False)
+def leer_fecha_calculo(wb_f, wb_valores, hoja: str):
+    """Busca celdas con =TODAY() en la hoja (libro abierto con fórmulas) y devuelve [(celda, valor cacheado)]."""
     coords = []
-    try:
-        for row in wb_f[hoja].iter_rows():
-            for c in row:
-                v = c.value
-                if isinstance(v, str) and re.fullmatch(r"=\s*\+?\s*(TODAY|HOY)\(\s*\)\s*", v, re.I):
-                    coords.append((c.row, c.column))
-    finally:
-        wb_f.close()
+    for row in wb_f[hoja].iter_rows():
+        for c in row:
+            v = c.value
+            if isinstance(v, str) and re.fullmatch(r"=\s*\+?\s*(TODAY|HOY)\(\s*\)\s*", v, re.I):
+                coords.append((c.row, c.column))
     if not coords:
         return []
     r_min, r_max = min(r for r, _ in coords), max(r for r, _ in coords)
@@ -691,6 +695,120 @@ def validar_fecha_calculo(rep: Reporte, celdas, fecha_corte: dt.date):
                 f"({fecha_larga(lunes)} al {fecha_larga(domingo)}; corte = {fecha_larga(fecha_corte)}): "
                 + "; ".join(efectos) + ".")
     return calc
+
+
+# --------------------------------------------------------------------------------------
+# Ingresos_Por_Semana: validaciones 8 y 9
+# --------------------------------------------------------------------------------------
+
+SEMANAL = "Ingresos_Por_Semana"
+COL_MISMO_MES_AA = "$ (vs Mismo Mes AA)"
+
+
+def validar_mismo_mes_aa(rep: Reporte, semanal: dict, por_linea: dict, recurrencia: dict, fecha_ref: dt.date):
+    """8. '$ (vs Mismo Mes AA)' no puede ser mayor que Σ Tabla1 (Tipo=Factura) del mismo mes del año anterior.
+
+    El 'mes actual' de la tabla es el de =TODAY() (fecha de cálculo). Las filas de línea se comparan con su
+    Catalogo; los subtotales, con la suma de sus líneas: 'Ingresos Recurrentes' / 'No Recurrentes' por
+    Empresa y recurrencia (columna Linea de Negocio de Tabla1), 'Ingresos Totales (X)' por Empresa X.
+    """
+    mes = fecha_ref.month
+    rep.titulo(f"8. Semanal: '{COL_MISMO_MES_AA}' ≤ Σ Tabla1 (Tipo=Factura) del mismo mes del año anterior "
+               f"(mes actual = {MESES[mes - 1].lower()}, según la fecha de cálculo)")
+    ix = {c: i for i, c in enumerate(semanal["columnas"])}
+    jl, je, ja, jv = (ix[c] for c in ("Linea de Negocio", "Empresa", "Año", COL_MISMO_MES_AA))
+    catalogos = {cat for (cat, _, _) in por_linea} | set(recurrencia)
+    hojas = [f for f in semanal["filas"] if f[jl] in catalogos]
+    S = lambda cat, anio: por_linea.get((cat, anio, mes), 0.0) / 1e6
+    excesos, revisadas, omitidas = [], 0, []
+    for f in semanal["filas"]:
+        nombre, emp, anio, val = f[jl], f[je], f[ja], f[jv]
+        if not es_num(val) or not es_num(anio):
+            continue
+        aa = int(anio) - 1
+        m = re.fullmatch(r"Ingresos Totales \((.+)\)", nombre or "")
+        if nombre in catalogos:
+            esperado = S(nombre, aa)
+        elif nombre in ("Ingresos Recurrentes", "Ingresos No Recurrentes"):
+            esperado = sum(S(h[jl], aa) for h in hojas if h[je] == emp and recurrencia.get(h[jl]) == nombre)
+        elif m:
+            esperado = sum(S(h[jl], aa) for h in hojas if h[je] == m.group(1))
+        elif nombre == "Ingresos Totales":
+            esperado = sum(S(h[jl], aa) for h in hojas)
+        else:
+            omitidas.append(f"fila {f[0]}: {nombre}")
+            continue
+        revisadas += 1
+        if val > esperado + TOLERANCIA_MM:
+            excesos.append(f"fila {f[0]} {nombre} ({emp}): {miles(val, 3)} MM$ > Σ Tabla1 {MESES[mes - 1].lower()} "
+                           f"{aa} = {miles(esperado, 3)} MM$ (dif. {miles(val - esperado, 3)})")
+    if excesos:
+        rep.adv(f"{SEMANAL}: '{COL_MISMO_MES_AA}' supera la facturación de {MESES[mes - 1].lower()} del año anterior "
+                f"en {len(excesos)} de {revisadas} filas (¿la fórmula acumula más de un mes?).", excesos)
+    else:
+        rep.ok(f"{revisadas} filas revisadas; ninguna supera la facturación de {MESES[mes - 1].lower()} del año anterior.")
+    if omitidas:
+        rep.info(f"Filas sin regla de comparación (no se revisan): {'; '.join(omitidas)}.")
+
+
+RE_REF_A1 = re.compile(r"(?<![A-Za-z0-9_.])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![0-9A-Za-z_(])")
+
+
+def texto_formula(v):
+    """Texto de la fórmula de una celda (también fórmulas matriciales); None si está vacía."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if hasattr(v, "text"):  # openpyxl ArrayFormula
+        t = str(v.text)
+        return t if t.startswith("=") else "=" + t
+    if isinstance(v, str) and v.startswith("="):
+        return v
+    return f"(valor fijo: {v!r})"
+
+
+def normalizar_formula(texto: str, fila: int) -> str:
+    """Forma comparable entre filas: filas relativas como R[desplazamiento], sin espacios ni '=+' inicial.
+    No toca el texto entre comillas."""
+    partes = re.split(r'("(?:[^"]|"")*")', texto)
+    for i in range(0, len(partes), 2):
+        p = re.sub(r"\s+", "", partes[i])
+        partes[i] = RE_REF_A1.sub(
+            lambda m: f"{m.group(1)}{m.group(2)}" + (f"${m.group(4)}" if m.group(3) else f"R[{int(m.group(4)) - fila}]"), p)
+    return re.sub(r"^=\+", "=", "".join(partes))
+
+
+def validar_formulas_delta(rep: Reporte, wb_f, defs: dict):
+    """9. Las columnas 'Delta (%)' de Ingresos_Por_Semana deben tener la misma fórmula en todas las filas."""
+    rep.titulo(f"9. Semanal: fórmulas de las columnas 'Delta (%)' iguales en todas las filas de {SEMANAL}")
+    if SEMANAL not in defs:
+        rep.info(f"Tabla {SEMANAL} no encontrada; no se revisa.")
+        return
+    d = defs[SEMANAL]
+    c1, r1, c2, r2 = range_boundaries(d["ref"])
+    r_ini, r_fin = r1 + d["encabezados"], r2 - d["totales"]
+    nombres = [norm(c) for c in d["columnas"]]
+    jl = nombres.index("Linea de Negocio") if "Linea de Negocio" in nombres else 0
+    cols = [(j, c) for j, c in enumerate(nombres) if "delta (%)" in c.lower()]
+    filas = list(wb_f[d["hoja"]].iter_rows(min_row=r_ini, max_row=r_fin, min_col=c1, max_col=c2, values_only=True))
+    iguales = 0
+    for j, col in cols:
+        grupos = defaultdict(list)
+        for k, row in enumerate(filas):
+            t = texto_formula(row[j] if j < len(row) else None)
+            if t is not None:
+                grupos[normalizar_formula(t, r_ini + k)].append((r_ini + k, t, row[jl] if jl < len(row) else None))
+        if len(grupos) <= 1:
+            iguales += 1
+            continue
+        mayoria = max(grupos.values(), key=len)
+        distintas = [x for g in grupos.values() if g is not mayoria for x in g]
+        ej = mayoria[0]
+        rep.adv(f"{SEMANAL} ({d['hoja']}!{d['ref']}): la fórmula de '{col}' no es igual en todas las filas: "
+                f"{len(distintas)} fila(s) distinta(s) de la que usan {len(mayoria)} filas "
+                f"(ej. fila {ej[0]} {ej[2]}: {ej[1]}).",
+                [f"fila {r} {lin}: {t}" for r, t, lin in sorted(distintas)])
+    if iguales == len(cols):
+        rep.ok(f"{len(cols)} columnas 'Delta (%)' con la misma fórmula en las {len(filas)} filas.")
 
 
 # --------------------------------------------------------------------------------------
@@ -820,7 +938,7 @@ def main() -> int:
     fecha_corte = fecha_calc = None
     totales = {}
     if t1 and rp:
-        sal_t1, meta_t1, totales, por_linea, fecha_corte = t1
+        sal_t1, meta_t1, totales, por_linea, fecha_corte, recurrencia = t1
         sal_rp, meta_rp, ancho = rp
         salidas = {**sal_t1, "real_ppto": sal_rp, **salidas}
         metas["facturacion"] = dict(filas_excel=meta_t1["filas_excel"], vacias=meta_t1["vacias"],
@@ -830,8 +948,15 @@ def main() -> int:
                                   excluidas=meta_rp["excluidas"])
 
         validar_real_vs_tabla1(rep, ancho, por_linea, fecha_corte.year)
-        celdas = leer_fecha_calculo(p_fact, libros["facturacion"], defs["facturacion"][REAL_PPTO]["hoja"])
-        fecha_calc = validar_fecha_calculo(rep, celdas, fecha_corte)
+        wb_formulas = openpyxl.load_workbook(p_fact, read_only=True, data_only=False)
+        try:
+            celdas = leer_fecha_calculo(wb_formulas, libros["facturacion"], defs["facturacion"][REAL_PPTO]["hoja"])
+            fecha_calc = validar_fecha_calculo(rep, celdas, fecha_corte)
+            if "semanal" in salidas:
+                validar_mismo_mes_aa(rep, salidas["semanal"], por_linea, recurrencia, fecha_calc or fecha_corte)
+            validar_formulas_delta(rep, wb_formulas, defs["facturacion"])
+        finally:
+            wb_formulas.close()
 
         # ---- Controles adicionales ----
         rep.titulo("Controles adicionales")

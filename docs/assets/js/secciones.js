@@ -62,8 +62,8 @@
       const porLinea = P.ordenarLineas(r.porLinea, (x) => x['Linea de Negocio'])
         .map((x) => ({ nombre: x['Linea de Negocio'], valor: x['Total YTD'], tok: P.tokLinea(x['Linea de Negocio']) }));
       cont.append(h('div', { class: 'rejilla dos' },
-        P.tarjeta('Total YTD por empresa', 'MM$', P.dona({ items: porEmpresa, etiqueta: 'Total YTD por empresa' })),
-        P.tarjeta('Total YTD por línea de negocio', 'MM$', P.dona({ items: porLinea, etiqueta: 'Total YTD por línea de negocio' }))));
+        P.tarjeta('Total YTD por empresa', 'MM$ · Total YTD = facturación + provisiones + guías', P.dona({ items: porEmpresa, etiqueta: 'Total YTD por empresa' })),
+        P.tarjeta('Total YTD por línea de negocio', 'MM$ · Total YTD = facturación + provisiones + guías', P.dona({ items: porLinea, etiqueta: 'Total YTD por línea de negocio' }))));
 
       // Fuente, fechas y validaciones del build
       const m = ctx.manifest;
