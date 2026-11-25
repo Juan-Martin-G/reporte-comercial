@@ -36,7 +36,7 @@
     num: (v, d = 0) => (vacio(v) ? '' : fmtNum(d).format(Math.abs(v) < 0.5 * Math.pow(10, -d) ? 0 : v)),
     mm: (v, d = 1) => F.num(v, d),                                  // MM$
     clp: (v) => (vacio(v) ? '' : '$' + F.num(Math.round(v), 0)),    // pesos
-    pct: (frac, d = 1) => (vacio(frac) ? '' : F.num(frac * 100, d) + ' %'),
+    pct: (frac, d = 1) => (vacio(frac) ? '' : F.num(frac * 100, d) + ' %'),   // espacio duro: el % no queda solo en otra línea
     fecha: (iso) => (iso ? iso.slice(8, 10) + '-' + iso.slice(5, 7) + '-' + iso.slice(0, 4) : ''),
   };
   const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -384,6 +384,7 @@
       empresa: '', anio: m.anio_en_curso, tipoCliente: '', lineas: [], meses: [],
       partidas: [String(m.anio_en_curso), 'PPTO / ' + m.anio_en_curso, String(m.anio_en_curso - 1)],
       pptoPartida: 'PPTO / ' + m.anio_en_curso,
+      anios: [], marca: '', pestana7: 'clientes', vista7: '', orden7: 'ing',
     }, recuperar());
     pintarEncabezado();
     window.addEventListener('hashchange', mostrar);

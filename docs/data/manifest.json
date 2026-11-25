@@ -1,5 +1,5 @@
 {
-  "generado": "2026-11-24T10:15:51",
+  "generado": "2026-11-24T13:18:44",
   "fuentes": {
     "facturacion": {
       "archivo": "20261120 Facturacion.xlsx",
@@ -348,7 +348,7 @@
     "advertencias": [
       "Tabla1: 14 factura(s) con Catalogo = \"Sin Catalogar\"; monto CLP 0.",
       "Tabla1: 14 factura(s) con Empresa 3 vacía o #N/A; monto CLP 0.",
-      "Ingresos_Por_Semana: '$ (vs Mismo Mes AA)' supera la facturación de noviembre del año anterior en 16 de 16 filas (¿la fórmula acumula más de un mes?).",
+      "Ingresos_Por_Semana: '$ (vs Mismo Mes AA)' no coincide con la facturación del 1 al 20 de noviembre del año anterior en 16 de 16 filas.",
       "Ingresos_Por_Semana (Real_PPTO!A143:T159): la fórmula de 'Delta (%) (vs PPTO)' no es igual en todas las filas: 2 fila(s) distinta(s) de la que usan 14 filas (ej. fila 145 MMQ: =+IFERROR(M145/L145,\"\")).",
       "Ingresos_Por_Semana (Real_PPTO!A143:T159): la fórmula de 'Delta (%) (vs Mes Anterior)' no es igual en todas las filas: 3 fila(s) distinta(s) de la que usan 13 filas (ej. fila 144 Ingresos Recurrentes: =+IFERROR(P144/O144,0)).",
       "laminas/pipeline/ no tiene imágenes; la sección quedará vacía en el panel.",

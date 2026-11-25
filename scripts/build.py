@@ -71,7 +71,14 @@ VISITAS_MES_MINUSCULAS = True
 # (pasó en Ts_Brecha_Oportunidades_Por_Fact): es ERROR y se corrige en el Excel.
 COLUMNAS_SIN_FECHAS = ["Propietario de oportunidad"]
 
-TOLERANCIA_MM = 0.001          # validación 3, en MM$
+TOLERANCIA_MM = 0.001          # validaciones 3 y 8, en MM$
+
+# Validación 8: período del año anterior contra el que se compara "$ (vs Mismo Mes AA)" (igualdad ± TOLERANCIA_MM).
+#   "mes_completo": el mes de la fecha de cálculo, completo, del año anterior.
+#   "hasta_corte":  del día 1 al día de la fecha de corte, del mismo mes del año anterior.
+MISMO_MES_AA_PERIODO = "hasta_corte"
+# Pasa a True cuando Juan Martín confirme que corrigió la fórmula en el Excel: entonces la validación 8 es ERROR.
+MISMO_MES_AA_ES_ERROR = False
 MAX_LISTADO = 30               # filas que se listan por validación antes de resumir
 EXT_LAMINAS = {".png", ".jpg", ".jpeg", ".webp"}
 SECCIONES_LAMINAS = ["pipeline", "inventario"]
@@ -528,11 +535,14 @@ def procesar_tabla1(wb, defs, rep: Reporte):
 
     # ---- Suma por Catalogo / año / mes de Fecha (para validación 3), en CLP ----
     por_linea = defaultdict(float)
+    por_dia = defaultdict(float)  # (catalogo, año, mes, día) -> CLP, para la validación 8
     for n, v in facturas:
         f = v[ix["Fecha"]]
         if es_num(v[ix["Total Linea Venta"]]):
             cat = v[ix["Catalogo"]]
-            por_linea[(cat.strip() if isinstance(cat, str) else cat, f.year, f.month)] += v[ix["Total Linea Venta"]]
+            cat = cat.strip() if isinstance(cat, str) else cat
+            por_linea[(cat, f.year, f.month)] += v[ix["Total Linea Venta"]]
+            por_dia[(cat, f.year, f.month, f.day)] += v[ix["Total Linea Venta"]]
 
     # Recurrencia de cada Catalogo según la columna "Linea de Negocio" de Tabla1 (para la validación 8)
     conteo_rec = defaultdict(lambda: defaultdict(int))
@@ -563,7 +573,7 @@ def procesar_tabla1(wb, defs, rep: Reporte):
                             columnas=cols_p, filas=filas_p),
     }
     meta = dict(filas_excel=n_excel, vacias=vacias, relleno=relleno)
-    return salidas, meta, totales, por_linea, fecha_corte, recurrencia
+    return salidas, meta, totales, por_linea, fecha_corte, recurrencia, por_dia
 
 
 # --------------------------------------------------------------------------------------
@@ -705,21 +715,32 @@ SEMANAL = "Ingresos_Por_Semana"
 COL_MISMO_MES_AA = "$ (vs Mismo Mes AA)"
 
 
-def validar_mismo_mes_aa(rep: Reporte, semanal: dict, por_linea: dict, recurrencia: dict, fecha_ref: dt.date):
-    """8. '$ (vs Mismo Mes AA)' no puede ser mayor que Σ Tabla1 (Tipo=Factura) del mismo mes del año anterior.
+def validar_mismo_mes_aa(rep: Reporte, semanal: dict, por_dia: dict, recurrencia: dict, fecha_ref: dt.date,
+                        fecha_corte: dt.date):
+    """8. '$ (vs Mismo Mes AA)' = Σ Tabla1 (Tipo=Factura) del mismo período del año anterior (± TOLERANCIA_MM).
 
-    El 'mes actual' de la tabla es el de =TODAY() (fecha de cálculo). Las filas de línea se comparan con su
-    Catalogo; los subtotales, con la suma de sus líneas: 'Ingresos Recurrentes' / 'No Recurrentes' por
-    Empresa y recurrencia (columna Linea de Negocio de Tabla1), 'Ingresos Totales (X)' por Empresa X.
+    El 'mes actual' de la tabla es el de =TODAY() (fecha de cálculo). El período es el mes completo o del día 1
+    al día de la fecha de corte, según MISMO_MES_AA_PERIODO. Las filas de línea se comparan con su Catalogo; los
+    subtotales, con la suma de sus líneas: 'Ingresos Recurrentes' / 'No Recurrentes' por Empresa y recurrencia
+    (columna Linea de Negocio de Tabla1), 'Ingresos Totales (X)' por Empresa X. ADVERTENCIA o ERROR según
+    MISMO_MES_AA_ES_ERROR.
     """
     mes = fecha_ref.month
-    rep.titulo(f"8. Semanal: '{COL_MISMO_MES_AA}' ≤ Σ Tabla1 (Tipo=Factura) del mismo mes del año anterior "
-               f"(mes actual = {MESES[mes - 1].lower()}, según la fecha de cálculo)")
+    hasta = 31 if MISMO_MES_AA_PERIODO == "mes_completo" else fecha_corte.day
+    nom_mes = MESES[mes - 1].lower()
+    periodo = (f"{nom_mes} completo" if MISMO_MES_AA_PERIODO == "mes_completo"
+               else f"1 al {fecha_corte.day} de {nom_mes}")
+    rep.titulo(f"8. Semanal: '{COL_MISMO_MES_AA}' = Σ Tabla1 (Tipo=Factura) del {periodo} del año anterior "
+               f"(tolerancia {TOLERANCIA_MM} MM$; {'ERROR' if MISMO_MES_AA_ES_ERROR else 'ADVERTENCIA'})")
     ix = {c: i for i, c in enumerate(semanal["columnas"])}
     jl, je, ja, jv = (ix[c] for c in ("Linea de Negocio", "Empresa", "Año", COL_MISMO_MES_AA))
-    catalogos = {cat for (cat, _, _) in por_linea} | set(recurrencia)
+    catalogos = {cat for (cat, _, _, _) in por_dia} | set(recurrencia)
     hojas = [f for f in semanal["filas"] if f[jl] in catalogos]
-    S = lambda cat, anio: por_linea.get((cat, anio, mes), 0.0) / 1e6
+    suma = defaultdict(float)  # (cat, año) -> CLP del período
+    for (cat, a, m, d), x in por_dia.items():
+        if m == mes and d <= hasta:
+            suma[(cat, a)] += x
+    S = lambda cat, anio: suma.get((cat, anio), 0.0) / 1e6
     excesos, revisadas, omitidas = [], 0, []
     for f in semanal["filas"]:
         nombre, emp, anio, val = f[jl], f[je], f[ja], f[jv]
@@ -739,14 +760,15 @@ def validar_mismo_mes_aa(rep: Reporte, semanal: dict, por_linea: dict, recurrenc
             omitidas.append(f"fila {f[0]}: {nombre}")
             continue
         revisadas += 1
-        if val > esperado + TOLERANCIA_MM:
-            excesos.append(f"fila {f[0]} {nombre} ({emp}): {miles(val, 3)} MM$ > Σ Tabla1 {MESES[mes - 1].lower()} "
+        if abs(val - esperado) > TOLERANCIA_MM:
+            excesos.append(f"fila {f[0]} {nombre} ({emp}): Excel {miles(val, 3)} MM$ vs Σ Tabla1 {periodo} "
                            f"{aa} = {miles(esperado, 3)} MM$ (dif. {miles(val - esperado, 3)})")
     if excesos:
-        rep.adv(f"{SEMANAL}: '{COL_MISMO_MES_AA}' supera la facturación de {MESES[mes - 1].lower()} del año anterior "
-                f"en {len(excesos)} de {revisadas} filas (¿la fórmula acumula más de un mes?).", excesos)
+        (rep.error if MISMO_MES_AA_ES_ERROR else rep.adv)(
+            f"{SEMANAL}: '{COL_MISMO_MES_AA}' no coincide con la facturación del {periodo} del año anterior "
+            f"en {len(excesos)} de {revisadas} filas.", excesos)
     else:
-        rep.ok(f"{revisadas} filas revisadas; ninguna supera la facturación de {MESES[mes - 1].lower()} del año anterior.")
+        rep.ok(f"{revisadas} filas revisadas; todas coinciden con la facturación del {periodo} del año anterior.")
     if omitidas:
         rep.info(f"Filas sin regla de comparación (no se revisan): {'; '.join(omitidas)}.")
 
@@ -814,6 +836,25 @@ def validar_formulas_delta(rep: Reporte, wb_f, defs: dict):
 # --------------------------------------------------------------------------------------
 # Láminas
 # --------------------------------------------------------------------------------------
+
+
+RE_ASSET = re.compile(r'((?:src|href)=")(assets/(?:js|css)/[\w.-]+\.(?:js|css))(?:\?v=[0-9a-f]+)?(")')
+
+
+def versionar_assets():
+    """Agrega ?v=<hash del contenido> a los .js y .css de docs/index.html, para que el navegador no use
+    una versión vieja del código después de una actualización (no toca los datos ni la lógica)."""
+    import hashlib
+    idx = DIR_DOCS / "index.html"
+    html = idx.read_text(encoding="utf-8")
+    def sub(m):
+        f = DIR_DOCS / m.group(2)
+        if not f.exists():
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}?v={hashlib.sha1(f.read_bytes()).hexdigest()[:8]}{m.group(3)}"
+    nuevo = RE_ASSET.sub(sub, html)
+    if nuevo != html:
+        idx.write_text(nuevo, encoding="utf-8", newline="")
 
 
 def copiar_laminas(rep: Reporte, escribir: bool):
@@ -938,7 +979,7 @@ def main() -> int:
     fecha_corte = fecha_calc = None
     totales = {}
     if t1 and rp:
-        sal_t1, meta_t1, totales, por_linea, fecha_corte, recurrencia = t1
+        sal_t1, meta_t1, totales, por_linea, fecha_corte, recurrencia, por_dia = t1
         sal_rp, meta_rp, ancho = rp
         salidas = {**sal_t1, "real_ppto": sal_rp, **salidas}
         metas["facturacion"] = dict(filas_excel=meta_t1["filas_excel"], vacias=meta_t1["vacias"],
@@ -953,7 +994,8 @@ def main() -> int:
             celdas = leer_fecha_calculo(wb_formulas, libros["facturacion"], defs["facturacion"][REAL_PPTO]["hoja"])
             fecha_calc = validar_fecha_calculo(rep, celdas, fecha_corte)
             if "semanal" in salidas:
-                validar_mismo_mes_aa(rep, salidas["semanal"], por_linea, recurrencia, fecha_calc or fecha_corte)
+                validar_mismo_mes_aa(rep, salidas["semanal"], por_dia, recurrencia, fecha_calc or fecha_corte,
+                                     fecha_corte)
             validar_formulas_delta(rep, wb_formulas, defs["facturacion"])
         finally:
             wb_formulas.close()
@@ -1047,6 +1089,7 @@ def main() -> int:
             laminas=laminas,
         )
         (DIR_DATA / "manifest.json").write_bytes(volcar(manifest, indent=2))
+        versionar_assets()
 
     for wb in libros.values():
         wb.close()

@@ -373,9 +373,186 @@
     },
   });
 
-  /* ================================================ 7 a 10: fases siguientes */
+  /* ================================== 7. Clientes, marcas y productos (P10–P14) */
+  const PESTANAS = [
+    { v: 'clientes', t: 'Clientes', col: 'Nombre Cliente', sin: '(sin cliente)', top: 15, etq: 'Cliente' },
+    { v: 'marcas', t: 'Marcas', col: 'Marca', sin: '(sin marca)', top: 10, etq: 'Marca' },
+    { v: 'productos', t: 'Productos', col: 'Nombre Producto', sin: '(sin nombre de producto)', top: 10, etq: 'Producto' },
+  ];
+  const ORDENES = [
+    { v: 'ing', t: 'Ingresos', f: (a, b) => b.ing - a.ing },
+    { v: 'margen', t: 'Margen', f: (a, b) => b.margen - a.margen },
+    { v: 'margenPct', t: 'Margen %', f: (a, b) => (b.margenPct ?? -Infinity) - (a.margenPct ?? -Infinity) },
+    { v: 'nombre', t: 'Nombre (A–Z)', f: null },
+  ];
+  const LOTE = 50;
+  const local7 = { q: '', limite: LOTE, firma: '', pestana: '' };   // búsqueda y paginación: no se guardan entre sesiones
+
+  P.registrar({
+    id: 'clientes', titulo: 'Clientes, marcas y productos', nav: 'Clientes', unidad: 'MM$ y CLP', datos: ['facturacion'],
+    bajada: 'Ingresos, costos y margen desde las líneas de factura, por cliente, marca y producto.',
+    filtros(ctx) {
+      const f = ctx.d.facturacion;
+      const anios = C.unicos(f.map((r) => r['Año'])).sort();
+      const lineas = P.ordenarLineas(C.unicos(f.map((r) => r.Catalogo)).filter((x) => x !== null), (x) => x);
+      const marcas = C.unicos(f.map((r) => r.Marca)).filter((x) => x !== null).sort((a, b) => a.localeCompare(b, 'es'));
+      return [
+        P.filtroChips({ etiqueta: 'Año', clave: 'anios', multi: true, todos: 'Todos', opciones: anios.map((a) => ({ v: a, t: String(a) })) }),
+        P.filtroChips({ etiqueta: 'Tipo de cliente', clave: 'tipoCliente', todos: 'Todos', opciones: [{ v: 'Público', t: 'Público' }, { v: 'Privado', t: 'Privado' }] }),
+        P.filtroSelect({ etiqueta: 'Marca', clave: 'marca', opciones: [{ v: '', t: 'Todas (' + marcas.length + ')' }, ...marcas.map((m) => ({ v: m, t: m }))] }),
+        P.filtroChips({ etiqueta: 'Línea de negocio', clave: 'lineas', multi: true, todos: 'Todas', desliza: true, opciones: lineas.map((l) => ({ v: l, t: l })) }),
+      ];
+    },
+    render(cont, ctx) {
+      const e = ctx.estado, t = ctx.t;
+      const todas = ctx.d.facturacion;
+      const aniosTodos = C.unicos(todas.map((r) => r['Año'])).sort();
+      const tokAnio = Object.fromEntries(aniosTodos.map((a, i) => [a, t.ord(aniosTodos.length)[i]]));
+      const lineasValidas = C.unicos(todas.map((r) => r.Catalogo));
+      const x = C.explorador(todas, {
+        anios: (e.anios || []).filter((a) => aniosTodos.includes(a)),
+        lineas: (e.lineas || []).filter((l) => lineasValidas.includes(l)),
+        tipoCliente: e.tipoCliente, marca: e.marca,
+      });
+      const T = x.total;
+      const sufijo = [
+        x.anios.length === aniosTodos.length ? 'todos los años' : x.anios.join(', '),
+        e.tipoCliente ? 'clientes ' + e.tipoCliente.toLowerCase() + 's' : null,
+        e.marca || null,
+      ].filter(Boolean).join(' · ');
+
+      if (!x.filas.length) {
+        cont.append(P.tarjeta('Sin datos', null, P.nota('No hay líneas de factura para esta combinación de filtros.')));
+        return;
+      }
+
+      // Indicadores del período filtrado
+      cont.append(h('div', { class: 'kpis' },
+        P.kpi({ etiqueta: 'Ingresos', unidad: 'MM$', valor: F.mm(T.ing / 1e6), detalle: h('span', null, h('b', { text: F.num(T.n) }), ' líneas de factura') }),
+        P.kpi({ etiqueta: 'Costos', unidad: 'MM$', valor: F.mm(T.cos / 1e6) }),
+        P.kpi({ etiqueta: 'Margen', unidad: 'MM$', valor: F.mm(T.margen / 1e6) }),
+        P.kpi({ etiqueta: 'Margen %', valor: F.pct(T.margenPct), detalle: h('span', null, 'Líneas con costo > 0: ', h('b', { text: F.pct(T.margenPctConCosto) })) })));
+
+      // Ingresos, costos y margen por año (P11–P13: donuts por año) y margen % por año (medidores)
+      const medida = [['Ingresos', 'ing'], ['Costos', 'cos'], ['Margen', 'margen']];
+      const gAnio = h('div', { class: 'grafico', role: 'img', 'aria-label': 'Ingresos, costos y margen por año. Los valores están en la tabla siguiente.' });
+      P.grafico(gAnio, {
+        grid: P.ejes.rejilla(),
+        tooltip: P.tipEje({ dec: 1 }),
+        xAxis: P.ejes.cat(medida.map((m) => m[0])),
+        yAxis: P.ejes.val(),
+        series: x.anios.map((a) => ({
+          name: String(a), type: 'bar', data: medida.map((m) => x.porAnio[a][m[1]] / 1e6), barMaxWidth: 34, barGap: '0%', barCategoryGap: '24%',
+          itemStyle: { color: t.css(tokAnio[a]), borderRadius: [3, 3, 0, 0], borderColor: t.superficie, borderWidth: 1 },
+          emphasis: { focus: 'series' },
+        })),
+      });
+      const tAnio = P.tabla({
+        cols: [{ t: 'Año', v: (a) => String(a) },
+          ...medida.map((m) => ({ t: m[0] + ' (MM$)', v: (a) => F.mm(x.porAnio[a][m[1]] / 1e6) })),
+          { t: 'Margen %', v: (a) => F.pct(x.porAnio[a].margenPct) },
+          { t: 'Margen % (costo > 0)', v: (a) => F.pct(x.porAnio[a].margenPctConCosto) }],
+        filas: x.anios,
+      });
+      const medidores = h('div', { class: 'kpis ajusta' }, x.anios.map((a) => P.kpi({
+        etiqueta: 'Margen ' + a + ' %', valor: F.pct(x.porAnio[a].margenPctConCosto),
+        detalle: h('span', null, 'Sobre todas las líneas: ', h('b', { text: F.pct(x.porAnio[a].margenPct) })),
+        extra: P.medidor(x.porAnio[a].margenPctConCosto, 'Margen ' + a + ' sobre líneas con costo mayor a cero'),
+      })));
+      cont.append(h('div', { class: 'rejilla dos' },
+        P.tarjeta('Ingresos, costos y margen por año', 'MM$ · ' + sufijo, P.leyenda(x.anios.map((a) => ({ nombre: String(a), tok: tokAnio[a] }))), gAnio, tAnio),
+        P.tarjeta('Margen % por año', sufijo, medidores,
+          P.nota('Como en los medidores del PBI, el margen % por año considera solo las líneas con costo > 0. Muchas líneas (servicios, por ejemplo) no traen costo en el Excel y, sobre todas las líneas, el margen sale mayor.'))));
+
+      // Pestañas Clientes / Marcas / Productos
+      const pest = PESTANAS.find((p) => p.v === e.pestana7) || PESTANAS[0];
+      const orden = ORDENES.find((o) => o.v === e.orden7) || ORDENES[0];
+      const porAnio = e.vista7 === 'anio';
+      const nombre = (g) => (g.nombre === null || g.nombre === '' ? pest.sin : String(g.nombre));
+      const grupos = C.agrupar(x.filas, pest.col);
+      grupos.sort(orden.f || ((a, b) => nombre(a).localeCompare(nombre(b), 'es')));
+
+      // Firma de filtros: si cambian, la lista vuelve a mostrar el primer lote
+      const firma = JSON.stringify([e.anios, e.lineas, e.tipoCliente, e.marca, pest.v, orden.v, porAnio]);
+      if (firma !== local7.firma) { local7.firma = firma; local7.limite = LOTE; }
+      if (pest.v !== local7.pestana) { local7.pestana = pest.v; local7.q = ''; }   // la búsqueda es de cada pestaña
+
+      // Gráfico: principales por ingresos (como "Ventas por cliente" de P11 y el Top 10 de productos de P13)
+      const top = [...grupos].filter((g) => g.ing > 0).sort((a, b) => b.ing - a.ing).slice(0, pest.top);
+      const gTop = h('div', { class: 'grafico', style: 'height:' + (40 + top.length * 30) + 'px', role: 'img', 'aria-label': pest.t + ' con mayores ingresos. Los valores están en la tabla.' });
+      P.grafico(gTop, {
+        grid: P.ejes.rejilla({ right: 40 }),
+        tooltip: P.tipEje({ dec: 1 }),
+        yAxis: P.ejes.cat(top.map(nombre), { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: 150, overflow: 'truncate' } }),
+        xAxis: P.ejes.val(),
+        series: [{
+          name: 'Ingresos', type: 'bar', data: top.map((g) => g.ing / 1e6), barMaxWidth: 18,
+          itemStyle: { color: t.css('--acento'), borderRadius: [0, 3, 3, 0] },
+          label: { show: true, position: 'right', fontSize: 11, color: t.texto2, formatter: (p) => F.num(p.value, 1) },
+        }],
+      });
+
+      // Columnas de la tabla
+      const clp = (k) => (g) => F.clp(g[k]);
+      // Margen % negativo en rojo (el signo menos ya lo distingue sin color)
+      const pct = (g) => (g.margenPct === null ? '' : g.margenPct < 0 ? h('span', { class: 'baja', text: F.pct(g.margenPct) }) : F.pct(g.margenPct));
+      const cols = [{ t: pest.etq, v: nombre }];
+      if (pest.v === 'productos') cols.push({ t: 'Marca', v: (g) => g.marcas.join(' · ') });
+      if (porAnio) {
+        x.anios.forEach((a) => cols.push(
+          { t: 'Ingresos ' + a, v: (g) => (g.porAnio[a] ? F.clp(g.porAnio[a].ing) : '') },
+          { t: 'Costos ' + a, v: (g) => (g.porAnio[a] ? F.clp(g.porAnio[a].cos) : '') },
+          { t: 'Margen ' + a, v: (g) => (g.porAnio[a] ? F.clp(g.porAnio[a].margen) : '') }));
+        cols.push({ t: 'Ingresos total', v: clp('ing') }, { t: 'Margen total', v: clp('margen') });
+      } else {
+        if (pest.v === 'productos') cols.push({ t: 'Cantidad', v: (g) => F.num(g.cant, Number.isInteger(g.cant) ? 0 : 2) });
+        cols.push({ t: 'Ingresos', v: clp('ing') }, { t: 'Costos', v: clp('cos') }, { t: 'Margen', v: clp('margen') }, { t: 'Margen %', v: pct });
+        if (pest.v === 'productos') cols.push({ t: 'Precio venta promedio', v: (g) => F.clp(g.precioProm) });
+        else cols.push({ t: 'Venta promedio por línea', v: clp('promLinea') });
+        cols.push({ t: 'Líneas', v: (g) => F.num(g.n) });
+      }
+
+      // Zona de tabla: búsqueda y "mostrar más" se repintan aquí sin rehacer la sección
+      const zona = h('div');
+      const pintarTabla = () => {
+        const q = local7.q.trim().toLocaleLowerCase('es');
+        const vis = q ? grupos.filter((g) => nombre(g).toLocaleLowerCase('es').includes(q) || (pest.v === 'productos' && g.marcas.join(' ').toLocaleLowerCase('es').includes(q))) : grupos;
+        const muestra = vis.slice(0, local7.limite);
+        const tot = vis.reduce((s, g) => { s.ing += g.ing; s.cos += g.cos; return s; }, { ing: 0, cos: 0 });
+        zona.replaceChildren(...[
+          h('p', { class: 'ayuda', 'aria-live': 'polite' },
+            F.num(vis.length) + ' ' + (vis.length === 1 ? pest.etq.toLowerCase() : pest.t.toLowerCase()) + (q ? ' que contienen “' + local7.q.trim() + '”' : '')
+            + ' · Ingresos ' + F.clp(tot.ing) + ' · Margen ' + F.clp(tot.ing - tot.cos)
+            + (vis.length > muestra.length ? ' · se muestran ' + F.num(muestra.length) : '')),
+          P.tabla({ cols, filas: muestra, titulo: pest.t + ' ordenados por ' + orden.t.toLowerCase() + ' (CLP)' }),
+          vis.length > muestra.length
+            ? h('button', { type: 'button', class: 'chip mas', onclick: () => { local7.limite += LOTE * 4; pintarTabla(); } }, 'Mostrar ' + F.num(Math.min(LOTE * 4, vis.length - muestra.length)) + ' más')
+            : null].filter(Boolean));
+      };
+      const buscador = h('input', {
+        type: 'search', class: 'buscar', value: local7.q, placeholder: 'Buscar ' + pest.etq.toLowerCase() + (pest.v === 'productos' ? ' o marca' : '') + '…',
+        'aria-label': 'Buscar ' + pest.etq.toLowerCase(),
+        oninput: (ev) => { local7.q = ev.target.value; local7.limite = LOTE; pintarTabla(); },
+      });
+      pintarTabla();
+
+      cont.append(P.tarjeta('Detalle por ' + pest.etq.toLowerCase(), 'CLP · ' + sufijo,
+        h('div', { class: 'filtros interno' },
+          P.filtroChips({ etiqueta: 'Ver', clave: 'pestana7', opciones: PESTANAS.map((p) => ({ v: p.v, t: p.t })) }),
+          P.filtroChips({ etiqueta: 'Columnas', clave: 'vista7', opciones: [{ v: '', t: 'Total del período' }, { v: 'anio', t: 'Por año' }] }),
+          P.filtroSelect({ etiqueta: 'Ordenar por', clave: 'orden7', opciones: ORDENES.map((o) => ({ v: o.v, t: o.t })) }),
+          h('label', { class: 'filtro crece' }, h('span', { class: 'etq', text: 'Buscar' }), buscador)),
+        top.length ? h('div', null, h('p', { class: 'sub-titulo', text: pest.t + ' con mayores ingresos · MM$' }), gTop) : null,
+        zona));
+
+      cont.append(h('div', null,
+        P.nota('* Solo líneas de factura (Tipo = Factura). No incluye provisiones (no tienen fecha, cliente ni producto) ni guías de despacho.'),
+        P.nota('Margen = ingresos − costos; margen % = margen / ingresos. Las líneas sin costo en el Excel cuentan con costo 0.')));
+    },
+  });
+
+  /* ================================================ 8 a 10: fases siguientes */
   [
-    ['clientes', 'Clientes, marcas y productos', 'Clientes', 'Fase 3'],
     ['visitas', 'Visitas', 'Visitas', 'Fase 4'],
     ['tecservice', 'TecService', 'TecService', 'Fase 4'],
     ['laminas', 'Pipeline e inventario', 'Pipeline', 'Fase 5'],

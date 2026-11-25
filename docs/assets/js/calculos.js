@@ -191,9 +191,71 @@
     return { empresas, anios, celdas, totalAnio, totalPorAnio, excluidas, montoExcluido };
   }
 
+  /* ------------------------------------- Explorador de clientes, marcas y productos (P10–P14) */
+
+  /** Acumulador de una celda del explorador. ingC/cosC: solo líneas con costo > 0 (margen % de los medidores del PBI). */
+  const nuevoAcc = () => ({ ing: 0, cos: 0, n: 0, ingC: 0, cosC: 0, cant: 0, precio: 0, nPrecio: 0 });
+  function sumar(a, r) {
+    const v = num(r['Total Linea Venta']), c = num(r['Total Costo Linea']);
+    a.ing += v; a.cos += c; a.n += 1; a.cant += num(r.Cantidad);
+    if (c > 0) { a.ingC += v; a.cosC += c; }
+    if (typeof r['Precio Venta'] === 'number') { a.precio += r['Precio Venta']; a.nPrecio += 1; }
+  }
+  /** Medidas del PBI sobre un acumulador: Ingresos, Costos, Margen, Margen %, promedios. */
+  function medidas(a) {
+    return Object.assign(a, {
+      margen: a.ing - a.cos,
+      margenPct: a.ing ? (a.ing - a.cos) / a.ing : null,
+      margenPctConCosto: a.ingC ? (a.ingC - a.cosC) / a.ingC : null,
+      promLinea: a.n ? a.ing / a.n : null,
+      precioProm: a.nPrecio ? a.precio / a.nPrecio : null,
+    });
+  }
+
+  /**
+   * Filtra las facturas de Tabla1 y totaliza (sin provisiones: no tienen fecha, cliente ni producto).
+   * f = {anios: [] (= todos), lineas: [] (= todas), tipoCliente: '' (= todos), marca: '' (= todas)}
+   */
+  function explorador(facturas, f) {
+    const anios = f.anios && f.anios.length ? f.anios : null;
+    const lineas = f.lineas && f.lineas.length ? f.lineas : null;
+    const filas = facturas.filter((r) => (!anios || anios.includes(r['Año']))
+      && (!lineas || lineas.includes(r.Catalogo))
+      && (!f.tipoCliente || r['Tipo Cliente'] === f.tipoCliente)
+      && (!f.marca || r.Marca === f.marca));
+    const total = nuevoAcc();
+    const porAnio = {};
+    filas.forEach((r) => {
+      sumar(total, r);
+      const a = r['Año'];
+      sumar(porAnio[a] || (porAnio[a] = nuevoAcc()), r);
+    });
+    Object.values(porAnio).forEach(medidas);
+    return { filas, total: medidas(total), porAnio, anios: Object.keys(porAnio).map(Number).sort() };
+  }
+
+  /** Agrupa las filas del explorador por una columna (Nombre Cliente, Marca o Nombre Producto), con desglose por año. */
+  function agrupar(filas, columna) {
+    const g = new Map();
+    filas.forEach((r) => {
+      const k = r[columna] === undefined ? null : r[columna];
+      let x = g.get(k);
+      if (!x) { x = Object.assign(nuevoAcc(), { nombre: k, porAnio: {}, marcas: new Set() }); g.set(k, x); }
+      sumar(x, r);
+      const a = r['Año'];
+      sumar(x.porAnio[a] || (x.porAnio[a] = nuevoAcc()), r);
+      if (r.Marca !== null && r.Marca !== undefined) x.marcas.add(r.Marca);
+    });
+    return [...g.values()].map((x) => {
+      Object.values(x.porAnio).forEach(medidas);
+      x.marcas = [...x.marcas].sort((a, b) => String(a).localeCompare(String(b), 'es'));
+      return medidas(x);
+    });
+  }
+
   return {
     MESES, SUBTOTALES, TOTALES_EMPRESA, tabla, num, unicos,
     ordenPartidas, realPpto, esPptoAnual, detallePpto, lineasYtd, resumen, publicoPrivado, semanal,
-    facturacionEmpresa,
+    facturacionEmpresa, explorador, agrupar,
   };
 });
