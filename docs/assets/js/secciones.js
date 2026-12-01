@@ -8,9 +8,9 @@
 
   const OPC_EMPRESA = [{ v: '', t: 'Todas' }, { v: 'GEMCO', t: 'GEMCO' }, { v: 'TS', t: 'TS (TecService)' }];
   const filtroEmpresa = () => P.filtroSelect({ etiqueta: 'Empresa', clave: 'empresa', opciones: OPC_EMPRESA });
-  const notaCalculo = (ctx) => {
-    const fuera = P.calculoFueraDeSemana();
-    return fuera ? P.nota('⚠ Calculado por el Excel al ' + F.fecha(fuera.calculo) + ' (corte: ' + F.fecha(ctx.manifest.fecha_corte) + ').') : null;
+  const notaCalculo = () => {
+    const a = P.avisoCorte();
+    return a ? P.nota('⚠ Calculado por el Excel al ' + F.fecha(a.corte) + ' (' + a.celda + '); última factura: ' + F.fecha(a.ultima) + '.') : null;
   };
   const claseLinea = (r) => {
     const n = r['Linea de Negocio'];
@@ -71,8 +71,9 @@
       const control = (m.totales_control.ingresos || {}).Factura || {};
       cont.append(P.tarjeta('Datos y validaciones', null,
         h('dl', { class: 'fichas' },
-          h('dt', { text: 'Fecha de corte' }), h('dd', { text: F.fecha(m.fecha_corte) + ' (última factura)' }),
-          h('dt', { text: 'Fecha de cálculo' }), h('dd', { text: m.fecha_calculo ? F.fecha(m.fecha_calculo) + ' (=TODAY() guardado en el Excel)' : 'no disponible' }),
+          h('dt', { text: 'Fecha de corte' }), h('dd', { text: F.fecha(m.fecha_corte) + ' (' + (m.fecha_corte_celda || 'Real_PPTO!J142') + ')' }),
+          h('dt', { text: 'Última factura' }), h('dd', { text: m.fecha_max_facturas ? F.fecha(m.fecha_max_facturas) + ' (máx. Fecha de Tabla1)' : 'no disponible' }),
+          m.semana_aa && m.semana_aa.semana ? [h('dt', { text: 'Semana del año' }), h('dd', { text: m.semana_aa.semana + ' (' + m.semana_aa.celda + ')' })] : null,
           h('dt', { text: 'Fuentes' }), h('dd', { text: m.fuentes.facturacion.archivo + ' · ' + m.fuentes.visitas.archivo }),
           h('dt', { text: 'Facturas (CLP)' }), h('dd', { text: Object.entries(control).map(([a, v]) => a + ': ' + F.clp(v)).join(' · ') })),
         h('details', { class: 'datos-info' },
@@ -221,9 +222,12 @@
       cont.append(h('div', { class: 'rejilla dos' },
         P.tarjeta('Ingresos por empresa', 'facturación, MM$', P.dona({ items: porEmpresa, etiqueta: 'Facturación por empresa' })),
         P.tarjeta('Ingresos por línea de negocio', 'facturación, MM$', P.dona({ items: porLinea, etiqueta: 'Facturación por línea de negocio' }))));
+      const aa = P.corteAnioAnterior(anio);
       cont.append(h('div', null,
         P.nota('* Los valores solo representan montos hasta la semana actual.'),
-        P.nota('* La suma de provisiones más descuentos está actualizada a la fecha de actualización del Excel.')));
+        P.nota('* La suma de provisiones más descuentos está actualizada a la fecha de actualización del Excel.'),
+        aa ? P.nota('* Año anterior acumulado hasta la semana ' + aa.semana + ' del año (corte por número de semana, ' + aa.celda + '): del '
+          + F.fecha(aa.anio + '-01-01') + ' al ' + F.fecha(aa.hasta) + '.') : null));
     },
   });
 
@@ -358,7 +362,7 @@
   P.registrar({
     id: 'semanal', titulo: 'Facturación semanal', nav: 'Semanal', unidad: 'MM$', datos: ['semanal'],
     bajada(ctx) {
-      const c = ctx.manifest.fecha_calculo;
+      const c = ctx.manifest.fecha_corte;
       return 'Mes actual por semana (S1: días 1 a 7 … S5: 29 a 31) y comparación con el presupuesto, el mes anterior y el año anterior.'
         + (c ? ' Mes actual según el Excel: ' + C.MESES[Number(c.slice(5, 7)) - 1].toLowerCase() + ' de ' + c.slice(0, 4) + '.' : '');
     },
@@ -375,14 +379,15 @@
 
   /* ================================== 7. Clientes, marcas y productos (P10–P14) */
   const PESTANAS = [
-    { v: 'clientes', t: 'Clientes', col: 'Nombre Cliente', sin: '(sin cliente)', top: 15, etq: 'Cliente' },
-    { v: 'marcas', t: 'Marcas', col: 'Marca', sin: '(sin marca)', top: 10, etq: 'Marca' },
-    { v: 'productos', t: 'Productos', col: 'Nombre Producto', sin: '(sin nombre de producto)', top: 10, etq: 'Producto' },
+    // pbi: exclusiones que aplican los visuales del PBI equivalentes (ver C.EXCLUSIONES)
+    { v: 'clientes', t: 'Clientes', col: 'Nombre Cliente', sin: '(sin cliente)', top: 15, etq: 'Cliente', pbi: ['intercompania'] },
+    { v: 'marcas', t: 'Marcas', col: 'Marca', sin: '(sin marca)', top: 10, etq: 'Marca', pbi: ['ningunFabricante', 'gastosGemco'] },
+    { v: 'productos', t: 'Productos', col: 'Nombre Producto', sin: '(sin nombre)', top: 10, etq: 'Producto', pbi: ['sinNombre', 'costoCero'] },
   ];
   const ORDENES = [
     { v: 'ing', t: 'Ingresos', f: (a, b) => b.ing - a.ing },
     { v: 'margen', t: 'Margen', f: (a, b) => b.margen - a.margen },
-    { v: 'margenPct', t: 'Margen %', f: (a, b) => (b.margenPct ?? -Infinity) - (a.margenPct ?? -Infinity) },
+    { v: 'margenPct', t: 'Margen % (costo > 0)', f: (a, b) => (b.margenPct ?? -Infinity) - (a.margenPct ?? -Infinity) },
     { v: 'nombre', t: 'Nombre (A–Z)', f: null },
   ];
   const LOTE = 50;
@@ -426,12 +431,13 @@
         return;
       }
 
-      // Indicadores del período filtrado
+      // Indicadores del período filtrado. Margen % principal: líneas con costo > 0 (como los medidores del PBI).
+      const sinCostoTxt = (a) => h('span', null, 'Ingresos sin costo registrado: ', h('b', { text: F.pct(a.sinCostoPct) }), ' (MM$ ' + F.mm(a.sinCosto / 1e6) + ')');
       cont.append(h('div', { class: 'kpis' },
         P.kpi({ etiqueta: 'Ingresos', unidad: 'MM$', valor: F.mm(T.ing / 1e6), detalle: h('span', null, h('b', { text: F.num(T.n) }), ' líneas de factura') }),
         P.kpi({ etiqueta: 'Costos', unidad: 'MM$', valor: F.mm(T.cos / 1e6) }),
         P.kpi({ etiqueta: 'Margen', unidad: 'MM$', valor: F.mm(T.margen / 1e6) }),
-        P.kpi({ etiqueta: 'Margen %', valor: F.pct(T.margenPct), detalle: h('span', null, 'Líneas con costo > 0: ', h('b', { text: F.pct(T.margenPctConCosto) })) })));
+        P.kpi({ etiqueta: 'Margen % (líneas con costo)', valor: F.pct(T.margenPct), detalle: sinCostoTxt(T) })));
 
       // Ingresos, costos y margen por año (P11–P13: donuts por año) y margen % por año (medidores)
       const medida = [['Ingresos', 'ing'], ['Costos', 'cos'], ['Margen', 'margen']];
@@ -450,30 +456,37 @@
       const tAnio = P.tabla({
         cols: [{ t: 'Año', v: (a) => String(a) },
           ...medida.map((m) => ({ t: m[0] + ' (MM$)', v: (a) => F.mm(x.porAnio[a][m[1]] / 1e6) })),
-          { t: 'Margen %', v: (a) => F.pct(x.porAnio[a].margenPct) },
-          { t: 'Margen % (costo > 0)', v: (a) => F.pct(x.porAnio[a].margenPctConCosto) }],
+          { t: 'Margen % (costo > 0)', v: (a) => F.pct(x.porAnio[a].margenPct) },
+          { t: 'Ingresos sin costo (%)', v: (a) => F.pct(x.porAnio[a].sinCostoPct) },
+          { t: 'Margen % sobre el total (incluye líneas sin costo)', v: (a) => F.pct(x.porAnio[a].margenPctTotal) }],
         filas: x.anios,
       });
       const medidores = h('div', { class: 'kpis ajusta' }, x.anios.map((a) => P.kpi({
-        etiqueta: 'Margen ' + a + ' %', valor: F.pct(x.porAnio[a].margenPctConCosto),
-        detalle: h('span', null, 'Sobre todas las líneas: ', h('b', { text: F.pct(x.porAnio[a].margenPct) })),
-        extra: P.medidor(x.porAnio[a].margenPctConCosto, 'Margen ' + a + ' sobre líneas con costo mayor a cero'),
+        etiqueta: 'Margen ' + a + ' %', valor: F.pct(x.porAnio[a].margenPct), detalle: sinCostoTxt(x.porAnio[a]),
+        extra: P.medidor(x.porAnio[a].margenPct, 'Margen ' + a + ' sobre líneas con costo mayor a cero'),
       })));
       cont.append(h('div', { class: 'rejilla dos' },
         P.tarjeta('Ingresos, costos y margen por año', 'MM$ · ' + sufijo, P.leyenda(x.anios.map((a) => ({ nombre: String(a), tok: tokAnio[a] }))), gAnio, tAnio),
-        P.tarjeta('Margen % por año', sufijo, medidores,
-          P.nota('Como en los medidores del PBI, el margen % por año considera solo las líneas con costo > 0. Muchas líneas (servicios, por ejemplo) no traen costo en el Excel y, sobre todas las líneas, el margen sale mayor.'))));
+        P.tarjeta('Margen % por año', 'líneas con costo > 0 · ' + sufijo, medidores,
+          P.nota('Como en los medidores del PBI, el margen % considera solo las líneas con costo registrado (> 0). Las líneas sin costo (servicios, por ejemplo) se informan aparte como “ingresos sin costo registrado”.'))));
 
       // Pestañas Clientes / Marcas / Productos
       const pest = PESTANAS.find((p) => p.v === e.pestana7) || PESTANAS[0];
       const orden = ORDENES.find((o) => o.v === e.orden7) || ORDENES[0];
       const porAnio = e.vista7 === 'anio';
+      const modoPbi = e.modo7 === 'pbi';
+
+      // Exclusiones: "Vista PBI" aplica las del PBI de esta pestaña; en "Todo", intercompañía queda fuera del
+      // ranking de clientes salvo que se pida incluirla. Los indicadores y el gráfico por año no se ven afectados.
+      const ids = modoPbi ? pest.pbi : (pest.v === 'clientes' && !e.inter7 ? ['intercompania'] : []);
+      const ex = C.excluir(x.filas, ids);
       const nombre = (g) => (g.nombre === null || g.nombre === '' ? pest.sin : String(g.nombre));
-      const grupos = C.agrupar(x.filas, pest.col);
+      const inter = (g) => pest.v === 'clientes' && C.esIntercompania({ 'Nombre Cliente': g.nombre });
+      const grupos = C.agrupar(ex.filas, pest.col);
       grupos.sort(orden.f || ((a, b) => nombre(a).localeCompare(nombre(b), 'es')));
 
       // Firma de filtros: si cambian, la lista vuelve a mostrar el primer lote
-      const firma = JSON.stringify([e.anios, e.lineas, e.tipoCliente, e.marca, pest.v, orden.v, porAnio]);
+      const firma = JSON.stringify([e.anios, e.lineas, e.tipoCliente, e.marca, pest.v, orden.v, porAnio, ids]);
       if (firma !== local7.firma) { local7.firma = firma; local7.limite = LOTE; }
       if (pest.v !== local7.pestana) { local7.pestana = pest.v; local7.q = ''; }   // la búsqueda es de cada pestaña
 
@@ -483,7 +496,7 @@
       P.grafico(gTop, {
         grid: P.ejes.rejilla({ right: 40 }),
         tooltip: P.tipEje({ dec: 1 }),
-        yAxis: P.ejes.cat(top.map(nombre), { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: 150, overflow: 'truncate' } }),
+        yAxis: P.ejes.cat(top.map((g) => nombre(g) + (inter(g) ? ' (intercompañía)' : '')), { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: 150, overflow: 'truncate' } }),
         xAxis: P.ejes.val(),
         series: [{
           name: 'Ingresos', type: 'bar', data: top.map((g) => g.ing / 1e6), barMaxWidth: 18,
@@ -495,8 +508,9 @@
       // Columnas de la tabla
       const clp = (k) => (g) => F.clp(g[k]);
       // Margen % negativo en rojo (el signo menos ya lo distingue sin color)
-      const pct = (g) => (g.margenPct === null ? '' : g.margenPct < 0 ? h('span', { class: 'baja', text: F.pct(g.margenPct) }) : F.pct(g.margenPct));
-      const cols = [{ t: pest.etq, v: nombre }];
+      const pctRojo = (v) => (v === null ? '' : v < 0 ? h('span', { class: 'baja', text: F.pct(v) }) : F.pct(v));
+      const celdaNombre = (g) => (inter(g) ? h('span', null, nombre(g), ' ', h('span', { class: 'etiqueta', text: 'Intercompañía' })) : nombre(g));
+      const cols = [{ t: pest.etq, v: celdaNombre }];
       if (pest.v === 'productos') cols.push({ t: 'Marca', v: (g) => g.marcas.join(' · ') });
       if (porAnio) {
         x.anios.forEach((a) => cols.push(
@@ -506,8 +520,11 @@
         cols.push({ t: 'Ingresos total', v: clp('ing') }, { t: 'Margen total', v: clp('margen') });
       } else {
         if (pest.v === 'productos') cols.push({ t: 'Cantidad', v: (g) => F.num(g.cant, Number.isInteger(g.cant) ? 0 : 2) });
-        cols.push({ t: 'Ingresos', v: clp('ing') }, { t: 'Costos', v: clp('cos') }, { t: 'Margen', v: clp('margen') }, { t: 'Margen %', v: pct });
-        if (pest.v === 'productos') cols.push({ t: 'Precio venta promedio', v: (g) => F.clp(g.precioProm) });
+        cols.push({ t: 'Ingresos', v: clp('ing') }, { t: 'Costos', v: clp('cos') }, { t: 'Margen', v: clp('margen') },
+          { t: 'Margen % (costo > 0)', v: (g) => pctRojo(g.margenPct) },
+          { t: 'Ingresos sin costo (%)', v: (g) => F.pct(g.sinCostoPct) },
+          { t: 'Margen % sobre el total', v: (g) => pctRojo(g.margenPctTotal) });
+        if (pest.v === 'productos') cols.push({ t: 'Precio de venta (ingresos / cantidad)', v: (g) => F.clp(g.precio) });
         else cols.push({ t: 'Venta promedio por línea', v: clp('promLinea') });
         cols.push({ t: 'Líneas', v: (g) => F.num(g.n) });
       }
@@ -536,25 +553,310 @@
       });
       pintarTabla();
 
+      // Cuánto deja fuera cada exclusión activa
+      const fuera = ex.detalle.length
+        ? h('div', { class: 'excluido', role: 'note' },
+          h('strong', { text: 'Fuera de este detalle' + (modoPbi ? ' (vista PBI)' : '') + ':' }),
+          h('ul', null, ex.detalle.map((d) => h('li', null, d.texto + ' (' + d.pbi + '): ', h('b', { text: F.num(d.n) + ' líneas · ' + F.clp(d.ing) }))))
+        )
+        : (modoPbi ? h('p', { class: 'ayuda', text: 'La vista PBI no excluye nada en esta selección.' }) : null);
+
       cont.append(P.tarjeta('Detalle por ' + pest.etq.toLowerCase(), 'CLP · ' + sufijo,
         h('div', { class: 'filtros interno' },
           P.filtroChips({ etiqueta: 'Ver', clave: 'pestana7', opciones: PESTANAS.map((p) => ({ v: p.v, t: p.t })) }),
+          P.filtroChips({ etiqueta: 'Datos', clave: 'modo7', opciones: [{ v: '', t: 'Todo' }, { v: 'pbi', t: 'Vista PBI' }] }),
+          pest.v === 'clientes' && !modoPbi
+            ? P.filtroChips({ etiqueta: 'Intercompañía', clave: 'inter7', opciones: [{ v: false, t: 'Fuera del ranking' }, { v: true, t: 'Incluir' }] })
+            : null,
           P.filtroChips({ etiqueta: 'Columnas', clave: 'vista7', opciones: [{ v: '', t: 'Total del período' }, { v: 'anio', t: 'Por año' }] }),
           P.filtroSelect({ etiqueta: 'Ordenar por', clave: 'orden7', opciones: ORDENES.map((o) => ({ v: o.v, t: o.t })) }),
           h('label', { class: 'filtro crece' }, h('span', { class: 'etq', text: 'Buscar' }), buscador)),
+        fuera,
         top.length ? h('div', null, h('p', { class: 'sub-titulo', text: pest.t + ' con mayores ingresos · MM$' }), gTop) : null,
         zona));
 
       cont.append(h('div', null,
         P.nota('* Solo líneas de factura (Tipo = Factura). No incluye provisiones (no tienen fecha, cliente ni producto) ni guías de despacho.'),
-        P.nota('Margen = ingresos − costos; margen % = margen / ingresos. Las líneas sin costo en el Excel cuentan con costo 0.')));
+        P.nota('“Vista PBI” aplica en el detalle las exclusiones que hacen los visuales del Power BI (P10 a P14). Los indicadores y el gráfico por año siempre consideran todas las líneas.'),
+        pest.v === 'productos' ? P.nota('Precio de venta = Σ ingresos / Σ cantidad. El PBI muestra el promedio simple de la columna Precio Venta por línea, que pesa igual una línea de 1 unidad que una de 100.') : null));
     },
   });
 
-  /* ================================================ 8 a 10: fases siguientes */
+  /* ======================================================= utilidades fase 4 */
+  /** Barras horizontales. series: [{nombre, datos, tok}]; apilado; dec; unidad; etiqueta(v, i) para el rótulo al final. */
+  function barrasH({ categorias, series, apilado, dec = 0, unidad = '', etiqueta, ancho = 150, alto = 30, aria }) {
+    const t = P.t;
+    const g = h('div', { class: 'grafico', style: 'height:' + (56 + categorias.length * alto) + 'px', role: 'img', 'aria-label': (aria || 'Gráfico de barras') + '. Los valores están en la tabla.' });
+    P.grafico(g, {
+      grid: P.ejes.rejilla({ right: etiqueta ? 64 : 16 }),
+      tooltip: P.tipEje({ dec, unidad, total: apilado && series.length > 1 }),
+      yAxis: P.ejes.cat(categorias, { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: ancho, overflow: 'truncate' } }),
+      xAxis: P.ejes.val(dec === 0 ? { minInterval: 1 } : undefined),   // conteos: sin marcas fraccionarias repetidas
+      series: series.map((s, i) => ({
+        name: s.nombre, type: 'bar', stack: apilado ? 'a' : undefined, data: s.datos, barMaxWidth: 18,
+        itemStyle: { color: t.css(s.tok), borderColor: t.superficie, borderWidth: apilado ? 1 : 0, borderRadius: apilado ? 0 : [0, 3, 3, 0] },
+        label: etiqueta && i === series.length - 1 ? { show: true, position: 'right', fontSize: 11, color: t.texto2, formatter: (p) => etiqueta(p.value, p.dataIndex) } : undefined,
+        emphasis: { focus: 'series' },
+      })),
+    });
+    return series.length > 1 ? [P.leyenda(series.map((s) => ({ nombre: s.nombre, tok: s.tok }))), g] : [g];
+  }
+  const narrativa = (...partes) => h('p', { class: 'narrativa' }, partes);
+  const b = (txt) => h('b', { text: txt });
+  const listaY = (arr) => (arr.length <= 1 ? arr.join('') : arr.slice(0, -1).join(', ') + ' y ' + arr[arr.length - 1]);
+  const mesCorte = (ctx) => C.MESES[Number(ctx.manifest.fecha_corte.slice(5, 7)) - 1].toLowerCase();
+
+  /* ================================================================ 8. Visitas (P28) */
+  P.registrar({
+    id: 'visitas', titulo: 'Visitas', nav: 'Visitas', unidad: 'visitas', datos: ['visitas'],
+    bajada: 'Visitas por ejecutivo y semana del mes, días efectivos y visitas por día frente a la meta.',
+    filtros(ctx) {
+      const v = ctx.d.visitas;
+      const anios = C.unicos(v.map((r) => r['Año'])).sort();
+      const anio = anios.includes(ctx.estado.anio) ? ctx.estado.anio : anios[anios.length - 1];
+      const meses = C.mesesVisitas(v, anio);
+      return [
+        P.filtroChips({ etiqueta: 'Año', clave: 'anio', opciones: anios.map((a) => ({ v: a, t: String(a) })) }),
+        P.filtroChips({ etiqueta: 'Mes', clave: 'mesV', desliza: true, opciones: meses.map((m) => ({ v: m.mes, t: m.mes.charAt(0).toUpperCase() + m.mes.slice(1, 3) })) }),
+      ];
+    },
+    render(cont, ctx) {
+      const v = ctx.d.visitas, t = ctx.t, e = ctx.estado;
+      const anios = C.unicos(v.map((r) => r['Año'])).sort();
+      const anio = anios.includes(e.anio) ? e.anio : anios[anios.length - 1];
+      const meses = C.mesesVisitas(v, anio);
+      const mesSel = meses.find((m) => m.mes === e.mesV) || meses.find((m) => m.mes === mesCorte(ctx)) || meses[meses.length - 1];
+      if (!mesSel) { cont.append(P.tarjeta('Sin datos', null, P.nota('No hay visitas registradas para ' + anio + '.'))); return; }
+      const mes = mesSel.mes;
+      const x = C.visitas(v, { anio, mes });
+      const T = x.total;
+      const nomMes = mes + ' ' + anio;
+      const enCurso = anio === ctx.manifest.anio_en_curso && mes === mesCorte(ctx);
+      const pill = (r) => {
+        if (r.kpi === null) return '';
+        const col = C.colorKpi(r.cumplimiento);
+        return col ? h('span', { class: 'pastilla', style: 'background:' + col + ';color:' + P.tinta(col), text: F.num(r.kpi, 2) }) : F.num(r.kpi, 2);
+      };
+      const conVisitas = x.ejecutivos.filter((r) => r.total > 0).length;
+
+      cont.append(narrativa('En ', b(nomMes), enCurso ? ' (mes en curso)' : '', ', ', b(F.num(conVisitas)), ' de ', F.num(x.ejecutivos.length), ' ejecutivos registran visitas: ',
+        b(F.num(T.total) + ' visitas'), ' en ', F.num(T.dias), ' días efectivos, es decir ', b(F.num(T.kpi, 2) + ' visitas por día'),
+        T.meta !== null ? [' frente a una meta mínima de ', F.num(T.meta), ' (cumplimiento ', F.pct(T.cumplimiento, 0), ').'] : '.'));
+
+      cont.append(h('div', { class: 'kpis' },
+        P.kpi({ etiqueta: 'Visitas del mes', valor: F.num(T.total) }),
+        P.kpi({ etiqueta: 'Días efectivos', valor: F.num(T.dias), detalle: 'suma de los ejecutivos' }),
+        P.kpi({ etiqueta: 'Visitas por día', valor: F.num(T.kpi, 2), detalle: h('span', null, 'Meta mínima ', b(F.num(T.meta)), ' · cumplimiento ', b(F.pct(T.cumplimiento, 0))) }),
+        P.kpi({ etiqueta: 'Ejecutivos con visitas', valor: F.num(conVisitas) + ' / ' + F.num(x.ejecutivos.length) })));
+
+      const filas = [...x.ejecutivos, Object.assign({ vendedor: 'Total', esTotal: true }, T)];
+      cont.append(P.tarjeta('Visitas por ejecutivo', 'visitas · ' + nomMes, P.tabla({
+        cols: [{ t: 'Ejecutivo', v: (r) => r.vendedor },
+          ...['S1', 'S2', 'S3', 'S4', 'S5'].map((s, i) => ({ t: s, v: (r) => F.num(r.s[i]) })),
+          { t: 'Total', v: (r) => F.num(r.total) }, { t: 'Días efectivos', v: (r) => F.num(r.dias) },
+          { t: 'Meta (visitas/día)', v: (r) => F.num(r.meta) }, { t: 'Visitas por día', v: pill },
+          { t: 'Cumplimiento', v: (r) => F.pct(r.cumplimiento, 0) }],
+        filas, clase: (r) => (r.esTotal ? 'total' : null),
+      }),
+      h('div', { class: 'escala', 'aria-label': 'Escala de color por cumplimiento (visitas por día / meta)' },
+        h('span', { class: 'etq', text: 'Cumplimiento:' }),
+        C.ESCALA_KPI.map(([lim, col], i) => h('span', { class: 'paso', style: 'background:' + col + ';color:' + P.tinta(col),
+          text: (i === 0 ? '< ' : (i === C.ESCALA_KPI.length - 1 ? '≥ ' : '< ')) + F.num((i === C.ESCALA_KPI.length - 1 ? C.ESCALA_KPI[i - 1][0] : lim) * 100) + ' %' }))),
+      P.nota('Visitas por día = Σ visitas / Σ días efectivos; en el total, la meta es la menor de los ejecutivos (como el PBI). Cumplimiento = visitas por día / meta.')));
+
+      // Cobertura (P28: torta por ejecutivo) como barras ordenadas con participación
+      const cob = x.ejecutivos.filter((r) => r.total > 0).sort((a, b2) => b2.total - a.total);
+      const evo = C.visitasPorMes(v, anio);
+      const gEvo = h('div', { class: 'grafico', role: 'img', 'aria-label': 'Visitas por mes del año. Los valores están en la tabla.' });
+      P.grafico(gEvo, {
+        grid: P.ejes.rejilla(),
+        tooltip: P.tip({ trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => { const r = evo[ps[0].dataIndex]; return '<b>' + r.mes + ' ' + anio + '</b><br>' + F.num(r.total) + ' visitas · ' + F.num(r.kpi, 2) + ' por día'; } }),
+        xAxis: P.ejes.cat(evo.map((r) => r.mes.charAt(0).toUpperCase() + r.mes.slice(1, 3))),
+        yAxis: P.ejes.val(),
+        series: [{ name: 'Visitas', type: 'bar', barMaxWidth: 28, data: evo.map((r) => ({ value: r.total, itemStyle: { color: t.css(r.mes === mes ? '--acento' : '--gris-3'), borderRadius: [3, 3, 0, 0] } })),
+          label: { show: true, position: 'top', fontSize: 10.5, color: t.texto2, formatter: (p) => F.num(evo[p.dataIndex].kpi, 1) } }],
+      });
+      cont.append(h('div', { class: 'rejilla dos' },
+        P.tarjeta('Cobertura: participación de cada ejecutivo', 'visitas · ' + nomMes,
+          ...barrasH({ categorias: cob.map((r) => r.vendedor), series: [{ nombre: 'Visitas', datos: cob.map((r) => r.total), tok: '--acento' }], unidad: 'visitas',
+            etiqueta: (val) => F.num(val) + ' · ' + F.pct(val / T.total, 1), aria: 'Visitas por ejecutivo' })),
+        P.tarjeta('Visitas por mes', 'visitas · ' + anio, gEvo, P.nota('Sobre cada barra, visitas por día del mes. En azul, el mes elegido.'))));
+
+      cont.append(P.nota('* Los días laborales efectivos corresponden a los días en los cuales los ejecutivos podrían haber realizado visitas. Para todos los meses, excepto el mes en curso, este valor se encuentra ajustado considerando vacaciones, días administrativos, licencias médicas y participación en congresos o ferias. Para el mes en curso se considera provisoriamente el total de días hábiles del mes, hasta contar con el dato final al cierre.'));
+    },
+  });
+
+  /* ============================================================= 9. TecService (P34–P40) */
+  const PEST_TS = [
+    { v: 'abiertos', t: 'Casos abiertos' }, { v: 'historicos', t: 'Casos históricos' },
+    { v: 'oportunidades', t: 'Oportunidades' }, { v: 'brechas', t: 'Brechas por ejecutivo' }, { v: 'contratos', t: 'Contratos' },
+  ];
+  const TOK_ESTADO = { 'Abierto': '--serie-1', 'Asignado': '--serie-2', 'En proceso': '--serie-3', 'Escalado': '--serie-8' };
+  const TOK_AREA = { 'Esterilización': '--serie-2', 'Dental': '--serie-4', 'Endoscopia': '--serie-3', 'Imagenología': '--serie-7', 'Cardio': '--serie-8', 'Reas': '--gris-1' };
+  const tokEtapa = (e) => { const i = C.ETAPAS.indexOf(e); return i >= 0 ? '--serie-' + (i + 1) : '--gris-2'; };
+  const mmClp = (v) => F.mm(v / 1e6);
+
+  function tsAbiertos(cont, ctx) {
+    const a = C.casosAbiertos(ctx.d.ts_casos_abiertos);
+    const pbi = ctx.d.ts_casos_abiertos.filter((r) => r['Nombre del cliente'] !== null).length;
+    const porEstado = C.unicos(a.casos.map((r) => r.Estado)).map((s) => F.num(a.casos.filter((r) => r.Estado === s).length) + ' ' + s.toLowerCase());
+    cont.append(narrativa('Al corte del ', b(F.fecha(ctx.manifest.fecha_corte)), ' hay ', b(F.num(a.n) + ' casos abiertos'), a.n ? [' (' + listaY(porEstado) + ')'] : '',
+      ', con una media de ', b(F.num(a.mediaDias, 2) + ' días'), ' abiertos desde su apertura.'));
+    cont.append(h('div', { class: 'kpis' },
+      P.kpi({ etiqueta: 'Casos abiertos', valor: F.num(a.n) }),
+      P.kpi({ etiqueta: 'Media de días abiertos', valor: F.num(a.mediaDias, 2) }),
+      P.kpi({ etiqueta: 'Máx. días sin gestión', valor: a.casos.length ? F.num(Math.max(...a.casos.map((r) => r['Días desde última gestión'] || 0)), 1) : '' }),
+      P.kpi({ etiqueta: 'Casos en la tabla del Excel', valor: F.num(a.filas), detalle: F.num(a.cerrados) + ' cerrados' })));
+    const estados = Object.keys(TOK_ESTADO).filter((s) => a.estados.includes(s)).concat(a.estados.filter((s) => !TOK_ESTADO[s]));
+    const props = a.propietarios;
+    cont.append(h('div', { class: 'rejilla dos' },
+      P.tarjeta('Casos abiertos por propietario', 'casos por estado',
+        ...barrasH({ categorias: props.map((p) => p.propietario), apilado: true, unidad: 'casos', aria: 'Casos abiertos por propietario y estado',
+          series: estados.map((s) => ({ nombre: s, tok: TOK_ESTADO[s] || '--gris-2', datos: props.map((p) => p.estados[s] || 0) })) }),
+        P.tabla({ cols: [{ t: 'Propietario', v: (p) => p.propietario }, { t: 'Casos', v: (p) => F.num(p.n) }, { t: 'Media días abiertos', v: (p) => F.num(p.mediaDias, 1) },
+          { t: 'Días desde última gestión (prom.)', v: (p) => F.num(p.mediaGestion, 1) }, { t: 'Días desde última gestión (máx.)', v: (p) => F.num(p.maxGestion, 1) }], filas: props })),
+      P.tarjeta('Casos abiertos por cliente', 'casos', P.tabla({ cols: [{ t: 'Cliente', v: (c) => c.k || '(sin cliente)' }, { t: 'Casos', v: (c) => F.num(c.v) }], filas: a.porCliente }))));
+    cont.append(P.tarjeta('Detalle de casos abiertos', 'días', P.tabla({
+      cols: [{ t: 'Caso', v: (r) => r['Número del caso'] }, { t: 'Cliente', v: (r) => r['Nombre del cliente'] || '(sin cliente)' }, { t: 'Propietario', v: (r) => r['Propietario del caso'] },
+        { t: 'Estado', v: (r) => r.Estado }, { t: 'Días abierto', v: (r) => F.num(r['Días Abierto'], 1) }, { t: 'Días desde última gestión', v: (r) => F.num(r['Días desde última gestión'], 1) }],
+      filas: a.casos,
+    })));
+    cont.append(h('div', null,
+      P.nota('Casos abiertos = Estado distinto de “Cerrado”, sin los propietarios “' + C.EXCLUIR_PROPIETARIOS.join('” y “') + '” (como el gráfico de P34). Los casos sin cliente se incluyen como “(sin cliente)”.'),
+      P.nota('Diferencia con el PBI: su tarjeta no filtra por Estado y cuenta las ' + F.num(pbi) + ' filas con cliente, incluidas las cerradas.')));
+  }
+
+  function tsHistoricos(cont, ctx) {
+    const e = ctx.estado;
+    const filas = ctx.d.ts_casos_historicos;
+    const base = C.casosHistoricos(filas, { incluirGemco: !!e.gemcoTs });
+    const anios = (e.aniosTs || []).filter((a) => base.anios.includes(a));
+    const prop = base.propietariosTodos.includes(e.propTs) ? e.propTs : '';
+    const x = C.casosHistoricos(filas, { anios, mes: e.mesTs || 0, propietario: prop, incluirGemco: !!e.gemcoTs });
+    cont.append(h('div', { class: 'filtros interno' },
+      P.filtroChips({ etiqueta: 'Año de apertura', clave: 'aniosTs', multi: true, todos: 'Todos', opciones: base.anios.map((a) => ({ v: a, t: String(a) })) }),
+      P.filtroSelect({ etiqueta: 'Mes', clave: 'mesTs', opciones: [{ v: 0, t: 'Todos' }, ...C.MESES.map((m, i) => ({ v: i + 1, t: m }))] }),
+      P.filtroSelect({ etiqueta: 'Propietario', clave: 'propTs', opciones: [{ v: '', t: 'Todos' }, ...base.propietariosTodos.map((p) => ({ v: p, t: p }))] }),
+      P.filtroChips({ etiqueta: 'Clientes GEMCO (intercompañía)', clave: 'gemcoTs', opciones: [{ v: false, t: 'Excluir (como el PBI)' }, { v: true, t: 'Incluir' }] })));
+    if (!x.n) { cont.append(P.tarjeta('Sin casos', null, P.nota('No hay casos históricos para esta selección.'))); return; }
+    const areas = x.porArea.filter((a) => a.k !== null);
+    const topA = areas[0];
+    const top3 = x.porCliente.filter((c) => c.k !== null && !C.CLIENTES_GEMCO_TS.includes(c.k)).slice(0, 3);
+    cont.append(narrativa('Históricamente se tiene registro de ', b(F.num(x.n) + ' casos'), ', con una media de duración (desde la fecha de apertura a la de cierre) de ', b(F.num(x.media, 2) + ' días'), '. ',
+      x.propietarios.length > 1 ? ['En cuanto a la media de días por propietario, quien tiene la menor duración es ', b(x.menor.propietario), ', con ', F.num(x.menor.media, 2), ' días (', F.num(x.menor.n), x.menor.n === 1 ? ' caso' : ' casos',
+        x.menor.empates.length ? '; empata con ' + listaY(x.menor.empates) : '', '), mientras que la mayor corresponde a ', b(x.mayor.propietario), ', con ', F.num(x.mayor.media, 2), ' días (', F.num(x.mayor.n), x.mayor.n === 1 ? ' caso' : ' casos',
+        x.mayor.empates.length ? '; empata con ' + listaY(x.mayor.empates) : '', '). '] : '',
+      topA ? ['A nivel de unidad de negocio, la mayor cantidad de casos proviene de ', b(topA.k), ' (', F.num(topA.v), ', ', F.pct(topA.v / x.n, 1), '). '] : '',
+      top3.length ? ['Los clientes con más servicios requeridos son ', listaY(top3.map((c) => c.k + ' (' + F.num(c.v) + ')')), '.'] : ''));
+    cont.append(h('div', { class: 'kpis' },
+      P.kpi({ etiqueta: 'Casos históricos', valor: F.num(x.n) }),
+      P.kpi({ etiqueta: 'Media de días por caso', valor: F.num(x.media, 2) }),
+      P.kpi({ etiqueta: 'Propietarios', valor: F.num(x.propietarios.length) }),
+      P.kpi({ etiqueta: 'Casos intercompañía fuera', valor: F.num(x.excluidosGemco), detalle: e.gemcoTs ? 'incluidos en las cifras' : 'clientes “Gemco” y “GEMCO S.A.”' })));
+    const props = x.propietarios;
+    const top10 = x.porCliente.slice(0, 10);
+    cont.append(h('div', { class: 'rejilla dos' },
+      P.tarjeta('Media de días por propietario', 'días',
+        ...barrasH({ categorias: props.map((p) => p.propietario), series: [{ nombre: 'Media de días', datos: props.map((p) => p.media), tok: '--acento' }], dec: 2, unidad: 'días', alto: 24,
+          etiqueta: (val, i) => F.num(val, 2) + ' · ' + F.num(props[i].n), aria: 'Media de días por propietario' }),
+        P.nota('Al final de cada barra: media de días · cantidad de casos.')),
+      h('div', { class: 'rejilla' },
+        P.tarjeta('Casos por unidad de negocio', 'casos', P.dona({ unidad: 'casos', dec: 0, etiqueta: 'Casos por unidad de negocio',
+          items: x.porArea.map((a) => ({ nombre: a.k === null ? '(sin área)' : a.k, valor: a.v, tok: a.k === null ? '--gris-3' : (TOK_AREA[a.k] || '--gris-2') })) }),
+          x.porArea.some((a) => a.k === null) ? P.nota('El PBI deja fuera los casos sin área (' + F.num((x.porArea.find((a) => a.k === null) || {}).v || 0) + ') en esta vista.') : null),
+        P.tarjeta('Top 10 clientes con más servicios requeridos', 'casos',
+          ...barrasH({ categorias: top10.map((c) => c.k || '(sin cliente)'), series: [{ nombre: 'Casos', datos: top10.map((c) => c.v), tok: '--acento' }], unidad: 'casos',
+            etiqueta: (val) => F.num(val), aria: 'Clientes con más casos' })))));
+    cont.append(P.nota('Año y mes según la fecha de apertura del caso.'));
+  }
+
+  function tsOportunidades(cont, ctx) {
+    const o = C.oportunidades(ctx.d.ts_oportunidades);
+    const neg = o.porEtapa.find((x) => x.etapa === 'Negociación');
+    cont.append(narrativa('A nivel general, se tiene un pipeline levantado para mantenciones correctivas, reparaciones y otros servicios de ', b('$' + F.num(o.total)), ' (', F.num(o.n), ' oportunidades). ',
+      'De ese total, ', b('$' + F.num(o.ejecucion)), ' (', F.pct(o.ejecucion / o.total, 1), ') es pipeline en ejecución (OC recibida, en reparación/ejecución y facturación) y ',
+      b('$' + F.num(o.sinStock)), ' (', F.pct(o.sinStock / o.total, 1), ') queda descartado por ahora por falta de stock (en espera de repuestos).'));
+    cont.append(h('div', { class: 'kpis' },
+      P.kpi({ etiqueta: 'Pipeline total', unidad: 'MM$', valor: mmClp(o.total), detalle: F.num(o.n) + ' oportunidades' }),
+      P.kpi({ etiqueta: 'Pipeline en ejecución', unidad: 'MM$', valor: mmClp(o.ejecucion), detalle: F.pct(o.ejecucion / o.total, 1) + ' del total' }),
+      P.kpi({ etiqueta: 'Brecha por falta de stock', unidad: 'MM$', valor: mmClp(o.sinStock), detalle: F.pct(o.sinStock / o.total, 1) + ' del total' }),
+      P.kpi({ etiqueta: 'Presupuestado', unidad: 'MM$', valor: mmClp((o.porEtapa.find((x) => x.etapa === 'Presupuestado') || { importe: 0 }).importe) })));
+    const etapas = [...o.porEtapa].sort((a, b2) => b2.importe - a.importe);
+    cont.append(h('div', { class: 'rejilla dos' },
+      P.tarjeta('Pipeline por etapa', 'MM$',
+        ...barrasH({ categorias: etapas.map((x) => x.etapa), series: [{ nombre: 'Importe', datos: etapas.map((x) => x.importe / 1e6), tok: '--acento' }], dec: 1, unidad: 'MM$',
+          etiqueta: (val, i) => F.num(val, 1) + ' · ' + F.pct(etapas[i].pct, 1), aria: 'Pipeline por etapa' }),
+        P.tabla({ cols: [{ t: 'Etapa', v: (x) => x.etapa }, { t: 'Importe (CLP)', v: (x) => F.clp(x.importe) }, { t: '%', v: (x) => F.pct(x.pct, 2) }, { t: 'Oportunidades', v: (x) => F.num(x.n) },
+          { t: 'En ejecución', v: (x) => (C.ETAPAS_EJECUCION.includes(x.etapa) ? 'Sí' : '') }],
+        filas: [...etapas, { etapa: 'Total', importe: o.total, pct: 1, n: o.n, total: true }], clase: (x) => (x.total ? 'total' : null) })),
+      P.tarjeta('Pipeline por unidad de negocio', 'MM$ por etapa',
+        ...barrasH({ categorias: o.porLinea.map((l) => l.linea), apilado: true, dec: 1, unidad: 'MM$', ancho: 170, aria: 'Pipeline por línea de negocio y etapa',
+          series: o.etapas.map((et) => ({ nombre: et, tok: tokEtapa(et), datos: o.porLinea.map((l) => l.porEtapa[et] / 1e6) })) }))));
+    cont.append(h('div', null,
+      P.nota('Pipeline en ejecución = etapas ' + listaY(C.ETAPAS_EJECUCION) + ' (definición del medidor del PBI).' + (neg ? ' La tabla de P38 además suma Negociación ($' + F.num(neg.importe) + '); aquí se muestra aparte.' : '')),
+      P.nota('Brecha por falta de stock = etapa “' + C.ETAPA_SIN_STOCK + '”.')));
+  }
+
+  function tsBrechas(cont, ctx) {
+    const x = C.brechas(ctx.d.ts_oportunidades_mes, ctx.d.ts_oportunidades_a_la_fecha, ctx.d.ts_oportunidades_por_facturar);
+    const ps = x.propietarios;
+    cont.append(narrativa('Respecto de las oportunidades del mes que se encuentran en etapa de facturación, el monto total por facturar asciende a ', b('$' + F.num(x.totalPorFacturar)),
+      ' (', F.num(x.nPorFacturar), ' oportunidades). En el mes se han facturado ', b('$' + F.num(x.totalMes)), ' y, a la fecha, ', b('$' + F.num(x.totalFecha)), '.'));
+    cont.append(h('div', { class: 'kpis' },
+      P.kpi({ etiqueta: 'Por facturar del mes', unidad: 'MM$', valor: mmClp(x.totalPorFacturar), detalle: F.num(x.nPorFacturar) + ' oportunidades' }),
+      P.kpi({ etiqueta: 'Facturado del mes', unidad: 'MM$', valor: mmClp(x.totalMes), detalle: F.num(x.nMes) + ' facturas' }),
+      P.kpi({ etiqueta: 'Facturado a la fecha', unidad: 'MM$', valor: mmClp(x.totalFecha), detalle: F.num(x.nFecha) + ' facturas' })));
+    const delMes = ps.filter((p) => p.mes || p.porFacturar).sort((a, b2) => (b2.mes + b2.porFacturar) - (a.mes + a.porFacturar));
+    const aFecha = ps.filter((p) => p.fecha);
+    cont.append(h('div', { class: 'rejilla dos' },
+      P.tarjeta('Mes actual por ejecutivo', 'MM$',
+        ...barrasH({ categorias: delMes.map((p) => p.propietario), dec: 1, unidad: 'MM$', aria: 'Facturado y por facturar del mes por ejecutivo',
+          series: [{ nombre: 'Facturado del mes', tok: '--serie-1', datos: delMes.map((p) => p.mes / 1e6) }, { nombre: 'Por facturar del mes', tok: '--serie-2', datos: delMes.map((p) => p.porFacturar / 1e6) }] })),
+      P.tarjeta('Facturado a la fecha por ejecutivo', 'MM$',
+        ...barrasH({ categorias: aFecha.map((p) => p.propietario), series: [{ nombre: 'Facturado a la fecha', datos: aFecha.map((p) => p.fecha / 1e6), tok: '--acento' }], dec: 1, unidad: 'MM$',
+          etiqueta: (val) => F.num(val, 1) + ' · ' + F.pct(val * 1e6 / x.totalFecha, 1), aria: 'Facturado a la fecha por ejecutivo' }))));
+    cont.append(P.tarjeta('Detalle por ejecutivo', 'CLP', P.tabla({
+      cols: [{ t: 'Ejecutivo', v: (p) => p.propietario }, { t: 'Facturado del mes', v: (p) => F.clp(p.mes) }, { t: '% del mes', v: (p) => (x.totalMes ? F.pct(p.mes / x.totalMes, 1) : '') },
+        { t: 'Por facturar del mes', v: (p) => F.clp(p.porFacturar) }, { t: 'Facturado a la fecha', v: (p) => F.clp(p.fecha) }, { t: '% a la fecha', v: (p) => (x.totalFecha ? F.pct(p.fecha / x.totalFecha, 1) : '') }],
+      filas: [...ps, { propietario: 'Total', mes: x.totalMes, porFacturar: x.totalPorFacturar, fecha: x.totalFecha, total: true }], clase: (p) => (p.total ? 'total' : null),
+    })));
+    const f = x.pbiFuera;
+    cont.append(P.nota(f.mes.n || f.fecha.n
+      ? 'Los filtros de visual del PBI (N° de factura y órdenes de compra de garantía) dejarían fuera ' + F.num(f.mes.n) + ' línea(s) del mes ($' + F.num(f.mes.monto) + ') y ' + F.num(f.fecha.n) + ' a la fecha ($' + F.num(f.fecha.monto) + '); el panel las incluye.'
+      : 'Los filtros de visual del PBI (N° de factura y órdenes de compra de garantía) no dejan nada fuera con los datos actuales.'));
+  }
+
+  function tsContratos(cont, ctx) {
+    const x = C.contratos(ctx.d.ts_ejecucion_contratos, ctx.d.ts_facturacion_contratos_mes);
+    const tokV = Object.fromEntries(x.vendedores.map((v, i) => [v, i < 8 ? '--serie-' + (i + 1) : '--gris-2']));
+    cont.append(narrativa('Este mes hay ', b(F.num(x.nActivados) + ' contratos activados'), ' a ejecutar, con un total de ', b('$' + F.num(x.totalFacturar)), ' a facturar por contratos ejecutados.'));
+    cont.append(h('div', { class: 'kpis' },
+      P.kpi({ etiqueta: 'Contratos a ejecutar', valor: F.num(x.nActivados), detalle: x.nFilas !== x.nActivados ? F.num(x.nFilas) + ' en la tabla' : 'todos activados' }),
+      P.kpi({ etiqueta: '$ a facturar por contratos ejecutados', unidad: 'MM$', valor: mmClp(x.totalFacturar) })));
+    const serie = (tab, div) => x.vendedores.map((v) => ({ nombre: v, tok: tokV[v], datos: tab.map((c) => c.porVendedor[v] / div) }));
+    cont.append(h('div', { class: 'rejilla dos' },
+      P.tarjeta('Ejecución de contratos por coordinador', 'contratos por vendedor técnico',
+        ...barrasH({ categorias: x.cantidad.map((c) => c.coordinador), apilado: true, unidad: 'contratos', series: serie(x.cantidad, 1), aria: 'Contratos por coordinador y vendedor técnico' }),
+        P.tabla({ cols: [{ t: 'Coordinador', v: (c) => c.coordinador }, ...x.vendedores.map((v) => ({ t: v, v: (c) => F.num(c.porVendedor[v]) })), { t: 'Total', v: (c) => F.num(c.total) }], filas: x.cantidad })),
+      P.tarjeta('Facturación de contratos del mes por coordinador', 'MM$ por vendedor técnico',
+        ...barrasH({ categorias: x.monto.map((c) => c.coordinador), apilado: true, dec: 1, unidad: 'MM$', series: serie(x.monto, 1e6), aria: 'Facturación de contratos por coordinador y vendedor técnico' }),
+        P.tabla({ cols: [{ t: 'Coordinador', v: (c) => c.coordinador }, ...x.vendedores.map((v) => ({ t: v + ' (CLP)', v: (c) => F.clp(c.porVendedor[v]) })), { t: 'Total (CLP)', v: (c) => F.clp(c.total) }], filas: x.monto }))));
+    cont.append(P.nota('Contratos a ejecutar = filas con Estado “Activado” en la tabla de ejecución de contratos. El $ a facturar suma toda la tabla de facturación de contratos del mes.'));
+  }
+
+  P.registrar({
+    id: 'tecservice', titulo: 'TecService', nav: 'TecService', unidad: null,
+    datos: ['ts_casos_abiertos', 'ts_casos_historicos', 'ts_oportunidades', 'ts_oportunidades_por_facturar', 'ts_oportunidades_mes', 'ts_oportunidades_a_la_fecha', 'ts_ejecucion_contratos', 'ts_facturacion_contratos_mes'],
+    bajada: 'Servicio técnico: casos, oportunidades, brechas por ejecutivo y contratos.',
+    filtros: () => [P.filtroChips({ etiqueta: 'Ver', clave: 'ts9', desliza: true, opciones: PEST_TS.map((p) => ({ v: p.v, t: p.t })) })],
+    render(cont, ctx) {
+      const p = PEST_TS.find((x) => x.v === ctx.estado.ts9) || PEST_TS[0];
+      ({ abiertos: tsAbiertos, historicos: tsHistoricos, oportunidades: tsOportunidades, brechas: tsBrechas, contratos: tsContratos })[p.v](cont, ctx);
+    },
+  });
+
+  /* ================================================ 10: fase siguiente */
   [
-    ['visitas', 'Visitas', 'Visitas', 'Fase 4'],
-    ['tecservice', 'TecService', 'TecService', 'Fase 4'],
     ['laminas', 'Pipeline e inventario', 'Pipeline', 'Fase 5'],
   ].forEach(([id, titulo, nav, fase]) => P.registrar({ id, titulo, nav, pendiente: fase }));
 })();

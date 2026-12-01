@@ -341,15 +341,27 @@
   window.addEventListener('error', (e) => mostrarError('Error: ' + (e.message || e)));
   window.addEventListener('unhandledrejection', (e) => mostrarError('Error: ' + ((e.reason && e.reason.message) || e.reason)));
 
-  /** ¿La fecha de cálculo del Excel cae fuera de la semana (lunes a domingo) del corte? */
-  Panel.calculoFueraDeSemana = function () {
+  const isoFecha = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+  /** Validación 5: ¿la fecha de corte del Excel (Real_PPTO!J142) difiere de la última factura de Tabla1? */
+  Panel.avisoCorte = function () {
     const m = Panel.manifest;
-    if (!m || !m.fecha_calculo) return null;
-    const lunes = new Date(m.semana_corte.desde + 'T00:00:00');
+    if (!m || !m.fecha_max_facturas || m.fecha_max_facturas === m.fecha_corte) return null;
+    const ultima = new Date(m.fecha_max_facturas + 'T00:00:00');
+    const lunes = new Date(ultima); lunes.setDate(ultima.getDate() - ((ultima.getDay() + 6) % 7));
     const domingo = new Date(lunes); domingo.setDate(lunes.getDate() + 6);
-    const calc = new Date(m.fecha_calculo + 'T00:00:00');
-    const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    return calc < lunes || calc > domingo ? { lunes: iso(lunes), domingo: iso(domingo), calculo: m.fecha_calculo } : null;
+    const corte = new Date(m.fecha_corte + 'T00:00:00');
+    return { corte: m.fecha_corte, ultima: m.fecha_max_facturas, celda: m.fecha_corte_celda || 'Real_PPTO!J142',
+      lunes: isoFecha(lunes), domingo: isoFecha(domingo), dentro: corte >= lunes && corte <= domingo };
+  };
+
+  /** Fecha hasta la que el Excel acumula el año anterior de `anio`: =MIN(DATE(a;12;31); DATE(a;1;1)+G105*7-1), a = anio-1. */
+  Panel.corteAnioAnterior = function (anio) {
+    const sem = Panel.manifest && Panel.manifest.semana_aa && Panel.manifest.semana_aa.semana;
+    if (!sem) return null;
+    const a = anio - 1;
+    const d = new Date(a, 0, 1 + sem * 7 - 1);
+    return { semana: sem, celda: Panel.manifest.semana_aa.celda, anio: a, hasta: isoFecha(d.getFullYear() > a ? new Date(a, 11, 31) : d) };
   };
 
   function pintarEncabezado() {
@@ -358,18 +370,16 @@
     $('#corte').textContent = 'Corte: ' + F.fecha(m.fecha_corte) + ' · Fuente: ' + m.fuentes.facturacion.archivo;
     $('#pie-fuente').textContent = 'Fuentes: ' + m.fuentes.facturacion.archivo + ' y ' + m.fuentes.visitas.archivo + ' · Datos generados el ' + F.fecha(m.generado.slice(0, 10)) + '.';
     document.title = 'Reporte Comercial | ' + m.semana_corte.texto;
-    const fuera = Panel.calculoFueraDeSemana();
+    const a = Panel.avisoCorte();
     const avisos = $('#avisos');
     avisos.replaceChildren();
-    if (fuera) {
+    if (a) {
       avisos.append(h('div', { class: 'aviso', role: 'note' },
         h('span', { class: 'icono', 'aria-hidden': 'true', text: '⚠' }),
-        h('div', null, h('strong', { text: 'Advertencia: fecha de cálculo distinta de la semana de corte. ' }),
-          'Las tablas resumen del Excel se calcularon el ' + F.fecha(fuera.calculo) + ', fuera de la semana de corte (' + F.fecha(fuera.lunes) + ' al ' + F.fecha(fuera.domingo)
-          + '). El PPTO acumulado al mes, el año anterior a la fecha, sus variaciones y el “mes actual” de la sección Semanal corresponden a esa fecha y no a la de corte.')));
-    } else if (!m.fecha_calculo) {
-      avisos.append(h('div', { class: 'aviso', role: 'note' }, h('span', { class: 'icono', 'aria-hidden': 'true', text: '⚠' }),
-        h('div', null, h('strong', { text: 'Advertencia: ' }), 'no se pudo leer la fecha de cálculo del Excel.')));
+        h('div', null, h('strong', { text: 'Advertencia: la fecha de corte no coincide con la última factura. ' }),
+          'El Excel calcula sus tablas al ' + F.fecha(a.corte) + ' (' + a.celda + '), pero la última factura cargada es del ' + F.fecha(a.ultima)
+          + (a.dentro ? ' (misma semana).' : ', fuera de esa semana (' + F.fecha(a.lunes) + ' al ' + F.fecha(a.domingo) + ').')
+          + ' Revisar si la fecha de corte quedó actualizada o si faltan facturas.')));
     }
   }
 
@@ -384,7 +394,9 @@
       empresa: '', anio: m.anio_en_curso, tipoCliente: '', lineas: [], meses: [],
       partidas: [String(m.anio_en_curso), 'PPTO / ' + m.anio_en_curso, String(m.anio_en_curso - 1)],
       pptoPartida: 'PPTO / ' + m.anio_en_curso,
-      anios: [], marca: '', pestana7: 'clientes', vista7: '', orden7: 'ing',
+      anios: [], marca: '', pestana7: 'clientes', vista7: '', orden7: 'ing', modo7: '', inter7: false,
+      mesV: window.Calc.MESES[Number(m.fecha_corte.slice(5, 7)) - 1].toLowerCase(),
+      ts9: 'abiertos', aniosTs: [], mesTs: 0, propTs: '', gemcoTs: false,
     }, recuperar());
     pintarEncabezado();
     window.addEventListener('hashchange', mostrar);

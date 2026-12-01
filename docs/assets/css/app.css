@@ -204,6 +204,24 @@ input.buscar {
 input.buscar:focus-visible, .filtro select:focus-visible, .chip:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
 .sub-titulo { font-size: 12.5px; font-weight: 600; color: var(--texto-2); margin: 4px 0 2px; }
 .chip.mas { margin-top: 10px; }
+.etiqueta {
+  display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.5;
+  padding: 0 6px; border-radius: 4px; background: var(--fila-total); color: var(--texto-2); vertical-align: 1px;
+}
+.excluido { font-size: 12.5px; color: var(--texto-2); background: var(--fila-sub); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; }
+.excluido ul { margin: 4px 0 0; padding-left: 18px; }
+.excluido li { margin: 2px 0; }
+.excluido b { color: var(--texto); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.narrativa {
+  font-size: 14px; line-height: 1.55; color: var(--texto-2); max-width: 90ch;
+  background: var(--superficie); border: 1px solid var(--borde); border-left: 3px solid var(--acento);
+  border-radius: 8px; padding: 10px 14px;
+}
+.narrativa b { color: var(--texto); font-weight: 650; font-variant-numeric: tabular-nums; }
+.pastilla { display: inline-block; min-width: 46px; text-align: center; padding: 1px 8px; border-radius: 10px; font-weight: 650; }
+.escala { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 10px; font-size: 11px; }
+.escala .etq { color: var(--texto-2); margin-right: 4px; font-size: 12px; }
+.escala .paso { padding: 1px 6px; border-radius: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .kpis.ajusta, .tarjeta .kpis.ajusta { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .tarjeta .ayuda { margin: 4px 0 6px; }
 

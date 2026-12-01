@@ -74,11 +74,15 @@ COLUMNAS_SIN_FECHAS = ["Propietario de oportunidad"]
 TOLERANCIA_MM = 0.001          # validaciones 3 y 8, en MM$
 
 # Validación 8: período del año anterior contra el que se compara "$ (vs Mismo Mes AA)" (igualdad ± TOLERANCIA_MM).
-#   "mes_completo": el mes de la fecha de cálculo, completo, del año anterior.
+#   "mes_completo": el mes de la fecha de corte (Real_PPTO!J142), completo, del año anterior.
 #   "hasta_corte":  del día 1 al día de la fecha de corte, del mismo mes del año anterior.
 MISMO_MES_AA_PERIODO = "hasta_corte"
-# Pasa a True cuando Juan Martín confirme que corrigió la fórmula en el Excel: entonces la validación 8 es ERROR.
-MISMO_MES_AA_ES_ERROR = False
+# Juan Martín corrigió la fórmula en el Excel (25-11-2026): desde entonces la validación 8 es ERROR.
+MISMO_MES_AA_ES_ERROR = True
+# Validación 5: celdas de Real_PPTO que fija Juan Martín cada semana (desde el 01-12-2026 las tablas resumen
+# usan J142 en vez de TODAY(); K163 "Fecha de Hoy" sigue con TODAY() pero ninguna fórmula la usa y no se lee).
+CELDA_FECHA_CORTE = "J142"     # fecha de corte: la que muestra el panel
+CELDA_SEMANA_AA = "G105"       # =WEEKNUM(J142;2): el año anterior se acumula hasta esa semana
 MAX_LISTADO = 30               # filas que se listan por validación antes de resumir
 EXT_LAMINAS = {".png", ".jpg", ".jpeg", ".webp"}
 SECCIONES_LAMINAS = ["pipeline", "inventario"]
@@ -88,7 +92,7 @@ TABLA1 = "Tabla1"
 T1_FACTURAS = [  # columnas que van a facturacion.json
     ("Fecha", F), ("Año", N), ("Mes", N), ("Semana", T), ("Empresa 3", T), ("Catalogo", T),
     ("Tipo Cliente", T), ("Nombre Cliente", T), ("Marca", T), ("Nombre Producto", T),
-    ("Cantidad", N), ("Precio Venta", N), ("Total Linea Venta", N), ("Total Costo Linea", N),
+    ("Cantidad", N), ("Total Linea Venta", N), ("Total Costo Linea", N),
 ]
 T1_PROVISIONES = [  # columnas que van a provisiones.json
     ("Catalogo", T), ("Empresa 3", T), ("Total Linea Venta", N),
@@ -646,65 +650,79 @@ def validar_real_vs_tabla1(rep: Reporte, ancho: dict, por_linea: dict, anio: int
                    + ("" if a == anio else " — año anterior, control adicional") + ".")
 
 
-# --------------------------------------------------------------------------------------
-# Fecha de cálculo (=TODAY() cacheado) y validación 5
-# --------------------------------------------------------------------------------------
-
-
-def leer_fecha_calculo(wb_f, wb_valores, hoja: str):
-    """Busca celdas con =TODAY() en la hoja (libro abierto con fórmulas) y devuelve [(celda, valor cacheado)]."""
-    coords = []
-    for row in wb_f[hoja].iter_rows():
-        for c in row:
-            v = c.value
-            if isinstance(v, str) and re.fullmatch(r"=\s*\+?\s*(TODAY|HOY)\(\s*\)\s*", v, re.I):
-                coords.append((c.row, c.column))
-    if not coords:
-        return []
-    r_min, r_max = min(r for r, _ in coords), max(r for r, _ in coords)
-    c_min, c_max = min(c for _, c in coords), max(c for _, c in coords)
-    buscadas = set(coords)
-    out = []
-    it = wb_valores[hoja].iter_rows(min_row=r_min, max_row=r_max, min_col=c_min, max_col=c_max, values_only=True)
-    for r, row in enumerate(it, start=r_min):
-        for c, v in enumerate(row, start=c_min):
-            if (r, c) in buscadas:
-                out.append((f"{get_column_letter(c)}{r}", v))
-    return out
-
-
-def validar_fecha_calculo(rep: Reporte, celdas, fecha_corte: dt.date):
-    rep.titulo("5. Fecha de cálculo del Excel (=TODAY()) vs semana de corte")
-    lunes = fecha_corte - dt.timedelta(days=fecha_corte.weekday())
-    domingo = lunes + dt.timedelta(days=6)
-    fechas = sorted({v.date() if isinstance(v, dt.datetime) else v for _, v in celdas
-                     if isinstance(v, (dt.datetime, dt.date))})
-    if not fechas:
-        rep.adv("No se encontró una celda =TODAY() con valor guardado en Real_PPTO; no se puede saber "
-                "con qué fecha se calcularon las tablas resumen. Abrir y guardar el archivo desde Excel.")
-        return None
-    if len(fechas) > 1:
-        rep.adv("Las celdas =TODAY() de Real_PPTO tienen valores distintos: "
-                + ", ".join(fecha_larga(f) for f in fechas) + ".")
-    calc = fechas[-1]
-    origen = ", ".join(c for c, _ in celdas)
-    if lunes <= calc <= domingo:
-        rep.ok(f"Fecha de cálculo {fecha_larga(calc)} (Real_PPTO!{origen}) dentro de la semana de corte "
-               f"({fecha_larga(lunes)} al {fecha_larga(domingo)}).")
+def validar_catalogos(rep: Reporte, ancho: dict, por_linea: dict):
+    """10. ADVERTENCIA: valores de Catalogo de Tabla1 (facturas) que no existen como línea en Real_PPTO.
+    Detecta variantes de escritura (pasó con "INCARDIA" vs "Incardia"). "Sin Catalogar" lo informa la validación 4."""
+    rep.titulo("10. Catalogo de Tabla1 (facturas) existe como línea en Real_PPTO")
+    lineas_rp = {cat for (cat, _) in ancho if cat is not None}
+    fuera = defaultdict(lambda: [0.0, set()])
+    for (cat, a, m), x in por_linea.items():
+        if cat in (None, "", "Sin Catalogar") or cat in lineas_rp:
+            continue
+        fuera[cat][0] += x
+        fuera[cat][1].add(a)
+    if fuera:
+        rep.adv(f"Tabla1: {len(fuera)} valor(es) de Catalogo que no son línea de Real_PPTO "
+                f"(¿mayúsculas o escritura distinta?).",
+                [f"{cat!r}: CLP {miles(v)} (años {', '.join(map(str, sorted(anios)))}); "
+                 f"líneas de Real_PPTO: {', '.join(sorted(lineas_rp))}" if i == 0 else
+                 f"{cat!r}: CLP {miles(v)} (años {', '.join(map(str, sorted(anios)))})"
+                 for i, (cat, (v, anios)) in enumerate(sorted(fuera.items(), key=lambda kv: str(kv[0])))])
     else:
-        efectos = []
-        if (calc.year, calc.month) != (fecha_corte.year, fecha_corte.month):
-            efectos.append(f"el 'mes actual' de Ingresos_Por_Semana es {MESES[calc.month - 1]} {calc.year} "
-                           f"y no {MESES[fecha_corte.month - 1]} {fecha_corte.year}")
-        elif bucket_semana(calc.day) != bucket_semana(fecha_corte.day):
-            efectos.append(f"la fecha de cálculo cae en {bucket_semana(calc.day)} y el corte en "
-                           f"{bucket_semana(fecha_corte.day)}")
-        efectos.append("el PPTO acumulado al mes (suavizado por día) y sus deltas están calculados a la "
-                       "fecha de cálculo, no a la de corte")
-        rep.adv(f"Fecha de cálculo del Excel {fecha_larga(calc)} (Real_PPTO!{origen}) fuera de la semana de corte "
-                f"({fecha_larga(lunes)} al {fecha_larga(domingo)}; corte = {fecha_larga(fecha_corte)}): "
-                + "; ".join(efectos) + ".")
-    return calc
+        rep.ok(f"Todos los Catalogo de las facturas existen en Real_PPTO ({len(lineas_rp)} líneas).")
+
+
+# --------------------------------------------------------------------------------------
+# Fecha de corte del Excel (Real_PPTO!J142) y validación 5
+# --------------------------------------------------------------------------------------
+
+
+def leer_celda(wb_valores, hoja: str, celda: str):
+    """Valor guardado de una celda (libro abierto con data_only=True)."""
+    return wb_valores[hoja][celda].value
+
+
+def weeknum_lunes(d: dt.date) -> int:
+    """=WEEKNUM(d, 2) de Excel: semanas que empiezan el lunes; la semana 1 es la que contiene el 1 de enero."""
+    ene1 = dt.date(d.year, 1, 1)
+    return (d.timetuple().tm_yday - 1 + ene1.weekday()) // 7 + 1
+
+
+def validar_fecha_corte(rep: Reporte, valor, fecha_max: dt.date | None, semana_aa):
+    """5. La fecha de corte la fija Juan Martín en Real_PPTO!J142; las tablas resumen la usan en vez de TODAY().
+
+    ERROR si J142 no es una fecha. ADVERTENCIA si no coincide con max(Fecha) de las facturas de Tabla1
+    (se indica si cae dentro o fuera de la semana de esa fecha). También revisa que G105 = WEEKNUM(J142;2).
+    """
+    celda = f"{REAL_PPTO}!{CELDA_FECHA_CORTE}"
+    rep.titulo(f"5. Fecha de corte del Excel ({celda}) vs última factura de Tabla1")
+    if isinstance(valor, dt.datetime):
+        valor = valor.date()
+    if not isinstance(valor, dt.date):
+        rep.error(f"{celda} no contiene una fecha (valor guardado: {valor!r}). Escribir la fecha de corte en "
+                  f"{celda}, guardar y cerrar el Excel.")
+        return None
+    corte = valor
+    if fecha_max is None:
+        rep.adv("Tabla1 no tiene facturas con fecha; no se puede comparar la fecha de corte.")
+    elif corte == fecha_max:
+        rep.ok(f"Fecha de corte {fecha_larga(corte)} ({celda}) = última factura de Tabla1.")
+    else:
+        lunes = fecha_max - dt.timedelta(days=fecha_max.weekday())
+        domingo = lunes + dt.timedelta(days=6)
+        donde = ("dentro de" if lunes <= corte <= domingo else "FUERA de")
+        rep.adv(f"Fecha de corte {fecha_larga(corte)} ({celda}) distinta de la última factura de Tabla1 "
+                f"({fecha_larga(fecha_max)}); cae {donde} la semana de esa factura ({fecha_larga(lunes)} al "
+                f"{fecha_larga(domingo)}). Revisar si J142 quedó actualizada o si faltan facturas.")
+    celda_sem = f"{REAL_PPTO}!{CELDA_SEMANA_AA}"
+    if not es_num(semana_aa):
+        rep.adv(f"{celda_sem} (semana de corte del año anterior) no tiene un número: {semana_aa!r}.")
+    elif int(semana_aa) != weeknum_lunes(corte):
+        rep.adv(f"{celda_sem} = {int(semana_aa)}, pero la semana de {fecha_larga(corte)} es "
+                f"{weeknum_lunes(corte)} (WEEKNUM con lunes). Revisar la fórmula de {celda_sem}.")
+    else:
+        rep.ok(f"{celda_sem} = semana {int(semana_aa)} del año, la de la fecha de corte.")
+    return corte
 
 
 # --------------------------------------------------------------------------------------
@@ -719,7 +737,7 @@ def validar_mismo_mes_aa(rep: Reporte, semanal: dict, por_dia: dict, recurrencia
                         fecha_corte: dt.date):
     """8. '$ (vs Mismo Mes AA)' = Σ Tabla1 (Tipo=Factura) del mismo período del año anterior (± TOLERANCIA_MM).
 
-    El 'mes actual' de la tabla es el de =TODAY() (fecha de cálculo). El período es el mes completo o del día 1
+    El 'mes actual' de la tabla es el de la fecha de corte (Real_PPTO!I142 = TEXT(J142)). El período es el mes completo o del día 1
     al día de la fecha de corte, según MISMO_MES_AA_PERIODO. Las filas de línea se comparan con su Catalogo; los
     subtotales, con la suma de sus líneas: 'Ingresos Recurrentes' / 'No Recurrentes' por Empresa y recurrencia
     (columna Linea de Negocio de Tabla1), 'Ingresos Totales (X)' por Empresa X. ADVERTENCIA o ERROR según
@@ -976,10 +994,10 @@ def main() -> int:
                f"({2 + sum(1 for t in TABLAS if t['libro'] == 'facturacion')} en Facturacion, "
                f"{sum(1 for t in TABLAS if t['libro'] == 'visitas')} en Visitas).")
 
-    fecha_corte = fecha_calc = None
+    fecha_corte = fecha_max = semana_aa = None
     totales = {}
     if t1 and rp:
-        sal_t1, meta_t1, totales, por_linea, fecha_corte, recurrencia, por_dia = t1
+        sal_t1, meta_t1, totales, por_linea, fecha_max, recurrencia, por_dia = t1
         sal_rp, meta_rp, ancho = rp
         salidas = {**sal_t1, "real_ppto": sal_rp, **salidas}
         metas["facturacion"] = dict(filas_excel=meta_t1["filas_excel"], vacias=meta_t1["vacias"],
@@ -988,14 +1006,18 @@ def main() -> int:
         metas["real_ppto"] = dict(filas_excel=meta_rp["filas_excel"], vacias=meta_rp["vacias"],
                                   excluidas=meta_rp["excluidas"])
 
-        validar_real_vs_tabla1(rep, ancho, por_linea, fecha_corte.year)
+        hoja_rp = defs["facturacion"][REAL_PPTO]["hoja"]
+        semana_aa = leer_celda(libros["facturacion"], hoja_rp, CELDA_SEMANA_AA)
+        fecha_corte = validar_fecha_corte(rep, leer_celda(libros["facturacion"], hoja_rp, CELDA_FECHA_CORTE),
+                                          fecha_max, semana_aa)
+        semana_aa = int(semana_aa) if es_num(semana_aa) else None
+        ref = fecha_corte or fecha_max  # si J142 no es fecha el build se detiene; igual se corren las demás
+        validar_real_vs_tabla1(rep, ancho, por_linea, ref.year)
+        validar_catalogos(rep, ancho, por_linea)
         wb_formulas = openpyxl.load_workbook(p_fact, read_only=True, data_only=False)
         try:
-            celdas = leer_fecha_calculo(wb_formulas, libros["facturacion"], defs["facturacion"][REAL_PPTO]["hoja"])
-            fecha_calc = validar_fecha_calculo(rep, celdas, fecha_corte)
             if "semanal" in salidas:
-                validar_mismo_mes_aa(rep, salidas["semanal"], por_dia, recurrencia, fecha_calc or fecha_corte,
-                                     fecha_corte)
+                validar_mismo_mes_aa(rep, salidas["semanal"], por_dia, recurrencia, ref, ref)
             validar_formulas_delta(rep, wb_formulas, defs["facturacion"])
         finally:
             wb_formulas.close()
@@ -1008,9 +1030,9 @@ def main() -> int:
         else:
             rep.ok(f"Real_PPTO: {meta_rp['excluidas']} filas de partidas excluidas ("
                    + "; ".join(PARTIDAS_EXCLUIDAS) + ").")
-        if f_fact != fecha_corte:
+        if fecha_corte and f_fact != fecha_corte:
             rep.adv(f"El prefijo del archivo de Facturacion ({fecha_larga(f_fact)}) no coincide con la fecha "
-                    f"de corte de los datos ({fecha_larga(fecha_corte)}).")
+                    f"de corte ({REAL_PPTO}!{CELDA_FECHA_CORTE} = {fecha_larga(fecha_corte)}).")
         if f_vis != f_fact:
             rep.adv(f"Los archivos tienen prefijos distintos: Facturacion {fecha_larga(f_fact)}, "
                     f"Visitas {fecha_larga(f_vis)}.")
@@ -1078,9 +1100,11 @@ def main() -> int:
                              modificado=dt.datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%dT%H:%M:%S"))
                      for k, (p, f) in {"facturacion": (p_fact, f_fact), "visitas": (p_vis, f_vis)}.items()},
             fecha_corte=fecha_corte.isoformat(),
+            fecha_corte_celda=f"{REAL_PPTO}!{CELDA_FECHA_CORTE}",
+            fecha_max_facturas=fecha_max.isoformat() if fecha_max else None,
             semana_corte=dict(desde=lunes.isoformat(), hasta=fecha_corte.isoformat(),
                               texto=semana_texto(lunes, fecha_corte)),
-            fecha_calculo=fecha_calc.isoformat() if fecha_calc else None,
+            semana_aa=dict(celda=f"{REAL_PPTO}!{CELDA_SEMANA_AA}", semana=semana_aa),
             anio_en_curso=fecha_corte.year,
             tablas=tablas_manifest,
             totales_control=totales,
@@ -1089,7 +1113,7 @@ def main() -> int:
             laminas=laminas,
         )
         (DIR_DATA / "manifest.json").write_bytes(volcar(manifest, indent=2))
-        versionar_assets()
+    versionar_assets()  # el código del panel se versiona aunque los datos no se escriban
 
     for wb in libros.values():
         wb.close()
@@ -1103,9 +1127,12 @@ def main() -> int:
     print(f"Visitas     : {p_vis.name}")
     if fecha_corte:
         lunes = fecha_corte - dt.timedelta(days=fecha_corte.weekday())
-        print(f"Fecha de corte (máx. Fecha de facturas): {fecha_larga(fecha_corte)}   "
+        print(f"Fecha de corte ({REAL_PPTO}!{CELDA_FECHA_CORTE})  : {fecha_larga(fecha_corte)}   "
               f"Semana: {semana_texto(lunes, fecha_corte)}")
-        print(f"Fecha de cálculo (=TODAY() guardado)   : {fecha_larga(fecha_calc) if fecha_calc else 'no encontrada'}")
+    if fecha_max:
+        print(f"Última factura (máx. Fecha de Tabla1): {fecha_larga(fecha_max)}")
+    if semana_aa:
+        print(f"Semana de corte del año ({REAL_PPTO}!{CELDA_SEMANA_AA}): {semana_aa}")
     rep.imprimir()
 
     if totales:
@@ -1120,7 +1147,7 @@ def main() -> int:
     print("-" * ancho_linea)
     if hay_error:
         print(f"RESULTADO: {len(rep.errores)} ERROR(ES), {len(rep.advertencias)} advertencia(s). "
-              f"BUILD DETENIDO: no se escribió ningún archivo en docs/.")
+              f"BUILD DETENIDO: no se escribieron datos (docs/data/) ni láminas; el panel sigue con los datos anteriores.")
         return 1
     print(f"RESULTADO: 0 errores, {len(rep.advertencias)} advertencia(s). Archivos escritos en docs/data/:")
     print()
