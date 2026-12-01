@@ -1,5 +1,5 @@
 {
-  "generado": "2026-12-01T11:20:23",
+  "generado": "2026-12-01T12:27:12",
   "fuentes": {
     "facturacion": {
       "archivo": "20261120 Facturacion.xlsx",
@@ -359,16 +359,115 @@
     "advertencias": [
       "Tabla1: 14 factura(s) con Catalogo = \"Sin Catalogar\"; monto CLP 0.",
       "Tabla1: 14 factura(s) con Empresa 3 vacía o #N/A; monto CLP 0.",
-      "Los archivos tienen prefijos distintos: Facturacion 20-11-2026, Visitas 27-11-2026.",
-      "laminas/pipeline/ no tiene imágenes; la sección quedará vacía en el panel.",
-      "laminas/inventario/ no tiene imágenes; la sección quedará vacía en el panel."
+      "Los archivos tienen prefijos distintos: Facturacion 20-11-2026, Visitas 27-11-2026."
     ]
   },
   "notas": [
     "Visitas_Total: la columna Mes se exporta en minúsculas (279 de 279 valores cambiados; en el Excel el mismo mes viene escrito de dos formas)."
   ],
   "laminas": {
-    "pipeline": [],
-    "inventario": []
+    "pipeline": {
+      "fecha": "2026-11-04",
+      "fuente_fecha": "fecha del PPT (3.1 20261104 Pipeline GEMCO - copia.pptx)",
+      "laminas": [
+        {
+          "archivo": "laminas/pipeline/01-equipos-de-esterilizacion-2026.png",
+          "titulo": "Equipos de Esterilización 2026",
+          "orden": 1,
+          "version": "a9363481",
+          "bytes": 111700
+        },
+        {
+          "archivo": "laminas/pipeline/02-resumen-equipos-de-esterilizacion.png",
+          "titulo": "Resumen – Equipos de Esterilización",
+          "orden": 2,
+          "version": "e6e8c9af",
+          "bytes": 143653
+        },
+        {
+          "archivo": "laminas/pipeline/03-equipos-dental-2026.png",
+          "titulo": "Equipos Dental 2026",
+          "orden": 3,
+          "version": "901100a7",
+          "bytes": 99567
+        },
+        {
+          "archivo": "laminas/pipeline/04-resumen-equipos-de-dental.png",
+          "titulo": "Resumen – Equipos de Dental",
+          "orden": 4,
+          "version": "c86096c5",
+          "bytes": 91248
+        },
+        {
+          "archivo": "laminas/pipeline/05-equipos-de-endoscopia-2026.png",
+          "titulo": "Equipos de Endoscopía 2026",
+          "orden": 5,
+          "version": "f617051b",
+          "bytes": 106421
+        },
+        {
+          "archivo": "laminas/pipeline/06-resumen-equipos-de-endoscopia-1-2.png",
+          "titulo": "Resumen – Equipos de Endoscopía (1/2)",
+          "orden": 6,
+          "version": "fbb8bb89",
+          "bytes": 124724
+        },
+        {
+          "archivo": "laminas/pipeline/07-incardia-2026.png",
+          "titulo": "Incardia 2026",
+          "orden": 7,
+          "version": "7b7a4ad0",
+          "bytes": 99307
+        },
+        {
+          "archivo": "laminas/pipeline/08-incardia-2026-oportunidades-activas-pipeline.png",
+          "titulo": "Incardia 2026 · Oportunidades Activas Pipeline",
+          "orden": 8,
+          "version": "074fcac5",
+          "bytes": 125627
+        },
+        {
+          "archivo": "laminas/pipeline/09-mmq-2026.png",
+          "titulo": "MMQ 2026",
+          "orden": 9,
+          "version": "bd2a7e2f",
+          "bytes": 95133
+        }
+      ]
+    },
+    "inventario": {
+      "fecha": "2026-12-01",
+      "fuente_fecha": "última modificación de las imágenes",
+      "laminas": [
+        {
+          "archivo": "laminas/inventario/01-stock-valorizado-grupo.png",
+          "titulo": "Stock valorizado grupo",
+          "orden": 1,
+          "version": "34bec5dc",
+          "bytes": 57145
+        },
+        {
+          "archivo": "laminas/inventario/02-stock-valorizado-por-empresa.png",
+          "titulo": "Stock valorizado por empresa",
+          "orden": 2,
+          "version": "455b4270",
+          "bytes": 47824
+        },
+        {
+          "archivo": "laminas/inventario/03-balance-inventario-estrategia.png",
+          "titulo": "Balance inventario estrategia",
+          "orden": 3,
+          "version": "e46c173d",
+          "bytes": 34787
+        },
+        {
+          "archivo": "laminas/inventario/04-balance-inventario-por-marcas.png",
+          "titulo": "Balance inventario por marcas",
+          "orden": 4,
+          "version": "a0cdc717",
+          "bytes": 77332
+        }
+      ]
+    }
   }
 }

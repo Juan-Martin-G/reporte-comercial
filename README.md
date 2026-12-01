@@ -4,8 +4,8 @@ Panel estático (HTML + JS, sin compilación) que reemplaza al Reporte Comercial
 El Excel es la fuente de verdad: `scripts/build.py` lee las tablas del Excel, las valida y escribe
 los JSON de `docs/data/`; el panel (`docs/index.html`) solo los muestra.
 
-Uso exclusivo de GEMCO. Los JSON contienen datos de clientes: **no hacer push a un repositorio
-público** hasta que la pantalla de acceso y la seguridad del repo estén confirmadas (ver CLAUDE.md).
+Uso exclusivo de GEMCO. El ingreso es con correo autorizado y un código de 6 dígitos que llega por
+correo (ver "Seguridad y acceso" más abajo).
 
 ## Preparación (una sola vez)
 
@@ -29,9 +29,18 @@ desde cdnjs, así que la revisión local necesita internet.
    `AAAAMMDD Facturacion.xlsx` y `AAAAMMDD Visitas.xlsx` (por ejemplo `20261127 Facturacion.xlsx`).
    Mover los de la semana anterior a `data/raw/old/`. El build toma, para cada uno, el archivo con
    el prefijo más reciente.
-6. **Láminas:** reemplazar las imágenes de `laminas/pipeline/` y `laminas/inventario/`
-   (PNG, JPG o WEBP) con nombre `NN-titulo`. Por ejemplo, `01-equipos-esterilizacion.png` se
-   muestra en primer lugar con el título "Equipos esterilizacion".
+6. **Láminas:**
+   - **Pipeline:** dejar el PPT de la semana en `laminas/pipeline/` con la fecha AAAAMMDD en el
+     nombre, por ejemplo `20261127 Pipeline GEMCO.pptx`. No hace falta exportar nada: el build toma
+     el PPT más reciente, lo convierte con PowerPoint (una lámina por diapositiva visible, en su
+     orden, con el título de cada diapositiva), borra las láminas anteriores y mueve el PPT a
+     `referencia/`. Si el PPT trae más o menos diapositivas (por ejemplo Endoscopía 1/2 y 2/2), la
+     galería se adapta sola. Si no hay PPT nuevo, se mantienen las láminas de la semana anterior.
+     El panel muestra la fecha del PPT.
+   - **Inventario:** reemplazar las imágenes de `laminas/inventario/` (PNG, JPG o WEBP) con nombre
+     `NN-titulo`, en el orden del PBI (P29–P32). Por ejemplo, `01-stock-valorizado-grupo.png` se
+     muestra primero con el título "Stock valorizado grupo". El panel muestra la fecha en que se
+     modificaron las imágenes.
 7. **Correr el build:**
    ```
    python scripts/build.py
@@ -45,11 +54,29 @@ desde cdnjs, así que la revisión local necesita internet.
    ```
    python -m http.server -d docs
    ```
-   y abrir <http://localhost:8000>. Mirar el encabezado (semana y fecha de corte), el Resumen y
-   cualquier aviso amarillo bajo el encabezado.
-9. **Commit** solo de `docs/` y `laminas/`. Nunca de `data/raw/`, `referencia/`, Excel ni .pbix
-   (`.gitignore` los excluye; si algo se sube por error queda en el historial aunque se borre).
-   Push: solo cuando la seguridad esté confirmada.
+   y abrir <http://localhost:8000> (pide el ingreso con correo y código). Mirar el encabezado (semana
+   y fecha de corte), el Resumen y cualquier aviso amarillo bajo el encabezado.
+9. **Commit y push** solo de `docs/` y `laminas/`. Nunca de `data/raw/`, `referencia/`, Excel, .pbix
+   ni .pptx (`.gitignore` los excluye; si algo se sube por error queda en el historial aunque se borre):
+   ```
+   git add docs laminas
+   git commit -m "Datos al AAAA-MM-DD"
+   git push
+   ```
+   GitHub Pages publica el cambio en uno o dos minutos.
+
+## Seguridad y acceso
+
+- **Ingreso:** correo autorizado → código de 6 dígitos enviado con EmailJS → el panel se abre. La
+  sesión dura hasta cerrar la pestaña; "Cerrar sesión" está en la cabecera. Para agregar o quitar
+  personas, editar `ACCESO.autorizados` (o `ACCESO.dominios`, para un dominio completo) en
+  `docs/assets/js/acceso.js`, y hacer commit y push.
+- **Alcance (decisión de Juan Martín, 01-12-2026):** el repositorio es **público** y los datos de
+  `docs/data/*.json` van **en claro**. El ingreso es solo una barrera visual: cualquiera puede
+  descargar esos archivos desde GitHub o desde la URL de Pages sin pasar por el ingreso, y lo
+  publicado queda en el historial de git.
+- **Mejora futura:** cifrar los datos como en el repo de Existencias (AES-256-GCM con una frase
+  secreta que llega en el correo del código) y publicar un solo archivo `.enc` en vez de los JSON.
 
 ## Errores (detienen el build)
 
@@ -65,6 +92,8 @@ desde cdnjs, así que la revisión local necesita internet.
 | 8 · '$ (vs Mismo Mes AA)' no coincide | La columna R de la tabla semanal no suma el mismo período del año anterior. | Revisar la fórmula de la columna R: del día 1 al día de corte del mismo mes del año anterior. |
 | 11 · celdas numéricas que traen texto | Un número quedó como texto en una tabla o en Real_PPTO; el Excel lo ignora al sumar. | Escribir el número en cada celda listada. |
 | 12 · número dañado (dígitos con comillas en medio) | Un reemplazo (Ctrl+H) dejó textos como `283""11267674` en celdas con valor. | Escribir el número correcto en cada celda listada. Antes de reemplazar en todo el libro, acotar el rango o revisar la lista de cambios. |
+| Pipeline: el nombre del PPT debe traer la fecha | El PPT de `laminas/pipeline/` no tiene AAAAMMDD en el nombre. | Renombrarlo, por ejemplo `20261127 Pipeline GEMCO.pptx`. |
+| Pipeline: no se pudo convertir el PPT | No hay PowerPoint en el equipo, o el archivo está dañado o abierto. | Cerrar el PPT y reintentar. Si sigue: exportarlas a mano desde PowerPoint (Archivo → Exportar → PNG → Todas las diapositivas), dejarlas en `laminas/pipeline/` como `01-titulo.png`, `02-…`, borrar `laminas/pipeline/indice.json`, mover el PPT a `referencia/` y correr el build. |
 | 13 · ejecutivo repetido en un mes, o mes idéntico a otro | En Visitas, un bloque de mes copiado sin actualizar. | Corregir el mes o el bloque indicado en Visitas_Total. |
 
 ## Advertencias (no detienen el build)

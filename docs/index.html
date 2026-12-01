@@ -1,14 +1,47 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" class="sin-acceso">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Solo scripts propios y de cdnjs (ECharts) / jsdelivr (EmailJS); conexiones a este sitio y a EmailJS (envío del código). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.emailjs.com; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>Reporte Comercial GEMCO</title>
-  <link rel="stylesheet" href="assets/css/app.css?v=a0767f2c">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/css/app.css?v=7cf7bd7d">
 </head>
 <body>
+  <!-- Ingreso: correo autorizado + código de 6 dígitos por EmailJS (acceso.js). El panel arranca al validar. -->
+  <div id="acceso" class="acceso" hidden>
+    <main class="login-card">
+      <div class="login-brand">
+        <img class="login-logo" src="assets/img/gemco-blanco.png" alt="GEMCO Medical Solutions" width="143" height="34">
+        <h1>Reporte Comercial</h1>
+        <p class="muted">Acceso restringido · ingresa con tu correo autorizado</p>
+      </div>
+      <form id="paso1" class="login-paso" novalidate>
+        <label for="in-email">Correo</label>
+        <input id="in-email" type="email" placeholder="nombre@empresa.cl" autocomplete="email" required>
+        <button type="submit" class="btn btn-ancho" id="btn-enviar">Enviar código</button>
+        <p class="login-msg" id="msg1" role="status" aria-live="polite" hidden></p>
+      </form>
+      <form id="paso2" class="login-paso" novalidate hidden>
+        <p class="login-eco">Código enviado a <strong id="email-eco"></strong></p>
+        <label for="in-codigo">Código de 6 dígitos</label>
+        <input id="in-codigo" class="login-codigo" type="text" inputmode="numeric" maxlength="6" placeholder="······" autocomplete="one-time-code" required>
+        <button type="submit" class="btn btn-ancho" id="btn-ingresar">Ingresar</button>
+        <div class="login-links">
+          <button type="button" class="link-sec" id="btn-volver">Volver a ingresar correo</button>
+          <button type="button" class="link-sec" id="btn-reenviar">Reenviar código</button>
+        </div>
+        <p class="login-msg" id="msg2" role="status" aria-live="polite" hidden></p>
+      </form>
+      <p class="login-pie">DASHBOARD CONFIDENCIAL PROPIEDAD DE GEMCO S.A.</p>
+    </main>
+  </div>
+
   <a class="saltar" href="#contenido">Ir al contenido</a>
 
   <header class="cabecera">
@@ -16,6 +49,7 @@
     <div class="cabecera-texto">
       <h1>Reporte Comercial <span class="sep" aria-hidden="true">|</span> <span id="semana">…</span></h1>
       <p id="corte" class="cabecera-sub"></p>
+      <button type="button" id="btn-salir" class="salir" hidden>Cerrar sesión</button>
     </div>
     <p class="confidencial">DASHBOARD CONFIDENCIAL PROPIEDAD DE GEMCO S.A.</p>
   </header>
@@ -32,18 +66,14 @@
     </footer>
   </main>
 
-  <noscript><p class="sin-js">Este panel necesita JavaScript para mostrar los datos.</p></noscript>
+  <noscript><p class="sin-js">Este panel necesita JavaScript.</p></noscript>
 
-  <!--
-    PANTALLA DE ACCESO (pendiente): cuando esté disponible referencia/acceso-email.js, copiarlo a
-    docs/assets/js/acceso-email.js y cargarlo aquí, antes de app.js. El panel parte con Panel.iniciar();
-    si el script de acceso necesita controlar el arranque, basta con definir window.PANEL_ESPERA_ACCESO = true
-    antes de app.js y llamar a Panel.iniciar() cuando el correo quede validado.
-  -->
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4.4.1/dist/email.min.js" integrity="sha384-SALc35EccAf6RzGw4iNsyj7kTPr33K7RoGzYu+7heZhT8s0GZouafRiCg1qy44AS" crossorigin="anonymous" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js" defer></script>
+  <script src="assets/js/acceso.js?v=51421fdf" defer></script>
   <script src="assets/js/calculos.js?v=840ee29d" defer></script>
   <script src="assets/js/app.js?v=ad270545" defer></script>
   <script src="assets/js/secciones.js?v=821164b0" defer></script>
-  <script src="assets/js/laminas.js?v=a6abc82a" defer></script>
+  <script src="assets/js/laminas.js?v=2b7e91db" defer></script>
 </body>
 </html>

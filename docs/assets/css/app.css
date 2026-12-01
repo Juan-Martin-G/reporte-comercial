@@ -323,6 +323,45 @@ dl.fichas { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 
 dl.fichas dt { color: var(--texto-2); }
 dl.fichas dd { margin: 0; font-variant-numeric: tabular-nums; }
 
+/* ------------------------------------------------------------------ acceso */
+/* Sin código validado no se ve el panel (la clase la quita acceso.js). */
+html.sin-acceso .cabecera, html.sin-acceso .nav, html.sin-acceso #contenido, html.sin-acceso .saltar { display: none !important; }
+.acceso { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 16px; background: var(--plano); }
+.acceso[hidden] { display: none; }
+.login-card {
+  width: 100%; max-width: 380px; background: var(--superficie); border: 1px solid var(--borde); border-radius: 14px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08); padding: 0 0 22px; overflow: hidden;
+}
+.login-brand { text-align: center; background: var(--marca); color: var(--marca-texto); padding: 20px 24px 18px; margin-bottom: 20px; }
+.login-logo { height: 28px; width: auto; display: block; margin: 0 auto 12px; }
+.login-brand h1 { font-size: 19px; font-weight: 650; }
+.login-brand .muted { font-size: 13px; color: var(--marca-2); margin-top: 4px; }
+.login-paso { padding: 0 24px; }
+.login-paso label { display: block; font-size: 11.5px; font-weight: 700; color: var(--texto-2); text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px; }
+.login-paso input {
+  width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--eje); border-radius: 8px;
+  background: var(--control); color: var(--texto); font: inherit; font-size: 16px;   /* 16 px: iOS no hace zoom al enfocar */
+}
+.login-paso input:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; border-color: var(--acento); }
+.login-codigo { letter-spacing: 0.3em; text-align: center; font-size: 18px !important; font-weight: 650; }
+.btn { border: 0; border-radius: 8px; background: var(--acento); color: #fff; font-weight: 600; cursor: pointer; }
+.btn:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: 0.55; cursor: default; filter: none; }
+.btn-ancho { width: 100%; min-height: 44px; margin-top: 14px; padding: 10px; }
+.login-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.link-sec { background: none; border: 0; padding: 6px 0; color: var(--acento); font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.link-sec:disabled { color: var(--mudo); text-decoration: none; cursor: default; }
+.login-eco { font-size: 13.5px; color: var(--texto-2); margin-bottom: 12px; overflow-wrap: anywhere; }
+.login-msg { font-size: 13.5px; border-radius: 8px; padding: 8px 10px; margin: 12px 0 0; }
+.login-msg.err { background: var(--aviso-fondo); color: var(--mal); border: 1px solid var(--mal); }
+.login-msg.ok { background: var(--acento-suave); color: var(--texto); border: 1px solid var(--acento); }
+.login-pie { font-size: 10.5px; letter-spacing: 0.06em; color: var(--mudo); text-align: center; margin-top: 18px; padding: 0 16px; }
+.salir {
+  background: none; border: 0; padding: 4px 0 0; color: var(--marca-2); font: inherit; font-size: 12px;
+  text-decoration: underline; cursor: pointer;
+}
+.salir:hover { color: #fff; }
+
 /* ----------------------------------------------------------------- láminas */
 .galeria { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .lamina { margin: 0; background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; padding: 8px; min-width: 0; }
@@ -339,7 +378,7 @@ dialog.visor {
   width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #0b0b0b; color: #f0efec; overflow: hidden;
 }
-dialog.visor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+dialog.visor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
 dialog.visor::backdrop { background: rgba(0, 0, 0, 0.88); }
 .visor-barra {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;

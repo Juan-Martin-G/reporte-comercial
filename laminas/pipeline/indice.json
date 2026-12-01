@@ -1,0 +1,52 @@
+{
+  "fecha": "2026-11-04",
+  "origen": "3.1 20261104 Pipeline GEMCO - copia.pptx",
+  "generado": "2026-12-01T12:27:12",
+  "laminas": [
+    {
+      "archivo": "01-equipos-de-esterilizacion-2026.png",
+      "titulo": "Equipos de Esterilización 2026",
+      "diapositiva": 1
+    },
+    {
+      "archivo": "02-resumen-equipos-de-esterilizacion.png",
+      "titulo": "Resumen – Equipos de Esterilización",
+      "diapositiva": 2
+    },
+    {
+      "archivo": "03-equipos-dental-2026.png",
+      "titulo": "Equipos Dental 2026",
+      "diapositiva": 3
+    },
+    {
+      "archivo": "04-resumen-equipos-de-dental.png",
+      "titulo": "Resumen – Equipos de Dental",
+      "diapositiva": 4
+    },
+    {
+      "archivo": "05-equipos-de-endoscopia-2026.png",
+      "titulo": "Equipos de Endoscopía 2026",
+      "diapositiva": 5
+    },
+    {
+      "archivo": "06-resumen-equipos-de-endoscopia-1-2.png",
+      "titulo": "Resumen – Equipos de Endoscopía (1/2)",
+      "diapositiva": 6
+    },
+    {
+      "archivo": "07-incardia-2026.png",
+      "titulo": "Incardia 2026",
+      "diapositiva": 7
+    },
+    {
+      "archivo": "08-incardia-2026-oportunidades-activas-pipeline.png",
+      "titulo": "Incardia 2026 · Oportunidades Activas Pipeline",
+      "diapositiva": 8
+    },
+    {
+      "archivo": "09-mmq-2026.png",
+      "titulo": "MMQ 2026",
+      "diapositiva": 9
+    }
+  ]
+}

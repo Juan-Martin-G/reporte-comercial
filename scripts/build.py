@@ -24,7 +24,9 @@ import json
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import unicodedata
 import warnings
 import xml.etree.ElementTree as ET
@@ -1043,14 +1045,146 @@ def versionar_assets():
         idx.write_text(nuevo, encoding="utf-8", newline="")
 
 
+# --- Pipeline: el PPT semanal se convierte en láminas ---
+TIT_LAMINAS = "Láminas (laminas/ → docs/laminas/)"
+INDICE_LAMINAS = "indice.json"     # laminas/<sección>/indice.json: fecha, origen y título de cada lámina (lo escribe build.py)
+DIR_REFERENCIA = RAIZ / "referencia"
+SCRIPT_PPTX = RAIZ / "scripts" / "exportar_pptx.ps1"
+PREFIJO_TITULO_PIPELINE = re.compile(r"^\s*PIPELINE\s+COMERCIAL\s*", re.I)   # se repite en todas las diapositivas
+COMO_EXPORTAR_A_MANO = (
+    "Exportarlas a mano: abrir el PPT en PowerPoint → Archivo → Exportar → Cambiar el tipo de archivo → PNG → "
+    "Todas las diapositivas; dejar las imágenes en laminas/pipeline/ con nombre NN-titulo.png (01-…, 02-…), "
+    "borrar laminas/pipeline/indice.json, mover el PPT a referencia/ y volver a correr build.py.")
+
+
+def fecha_en_nombre(nombre: str):
+    """Primera fecha AAAAMMDD válida en un nombre de archivo, o None."""
+    for m in re.finditer(r"(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)", nombre):
+        try:
+            return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            continue
+    return None
+
+
+def slug(texto: str) -> str:
+    s = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:60] or "lamina"
+
+
+def titulos_diapositivas(diapos: list[dict]) -> list[str]:
+    """Título de cada diapositiva: el marcador de título (o el texto más arriba, a igual altura el de letra más
+    grande), sin el prefijo 'PIPELINE COMERCIAL'. Si un título se repite, se le agrega el subtítulo (el texto
+    siguiente más arriba), p. ej. 'Incardia 2026 · Oportunidades Activas Pipeline'."""
+    limpio = lambda t: re.sub(r"\s+", " ", PREFIJO_TITULO_PIPELINE.sub("", t or "")).strip()
+    titulos, subtitulos = [], []
+    for d in diapos:
+        textos = [t for t in (d.get("textos") or []) if limpio(t["texto"]) and not re.fullmatch(r"\d{1,3}", limpio(t["texto"]))]
+        marcador = [t for t in textos if t.get("ph") in (1, 3)]          # ppPlaceholderTitle / CenterTitle
+        orden = sorted(textos, key=lambda t: (round(t["top"] / 10), -(t.get("size") or 0), t["left"]))
+        tit = (marcador or orden or [{"texto": ""}])[0]
+        titulos.append(limpio(tit["texto"]) or f"Diapositiva {d['n']}")
+        resto = [t for t in orden if t is not tit]
+        subtitulos.append(limpio(resto[0]["texto"]) if resto else "")
+    vistos = defaultdict(int)
+    for i, t in enumerate(list(titulos)):
+        vistos[t] += 1
+        if vistos[t] > 1 and subtitulos[i]:
+            titulos[i] = f"{t} · {subtitulos[i]}"
+    return titulos
+
+
+def preparar_pipeline(rep: Reporte):
+    """Si hay un PPT en laminas/pipeline/, exporta sus diapositivas a una carpeta temporal (no toca nada más).
+    Devuelve lo necesario para instalarlas, o None. ERROR si no se puede convertir."""
+    rep.titulo(TIT_LAMINAS)
+    carpeta = DIR_LAMINAS / "pipeline"
+    ppts = [p for p in carpeta.glob("*.pptx") if not p.name.startswith("~$")] if carpeta.is_dir() else []
+    if not ppts:
+        indice = carpeta / INDICE_LAMINAS
+        fecha = json.loads(indice.read_text(encoding="utf-8")).get("fecha") if indice.exists() else None
+        rep.info(f"Pipeline: no hay PPT nuevo en laminas/pipeline/; se mantienen las láminas actuales"
+                 f"{f' (PPT del {fecha_larga(dt.date.fromisoformat(fecha))})' if fecha else ''}.")
+        return None
+    sin_fecha = [p.name for p in ppts if not fecha_en_nombre(p.name)]
+    if sin_fecha:
+        rep.error("Pipeline: el nombre del PPT debe traer la fecha AAAAMMDD (ej.: '20261104 Pipeline GEMCO.pptx').", sin_fecha)
+        return None
+    ppts.sort(key=lambda p: (fecha_en_nombre(p.name), p.stat().st_mtime))
+    ppt, fecha = ppts[-1], fecha_en_nombre(ppts[-1].name)
+    if len(ppts) > 1:
+        rep.adv(f"Pipeline: hay {len(ppts)} PPT en laminas/pipeline/; se usa el más reciente ({ppt.name}). "
+                f"Mover los otros a referencia/.", [p.name for p in ppts[:-1]])
+    tmp = Path(tempfile.mkdtemp(prefix="pipeline_"))
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT_PPTX),
+                            "-Origen", str(ppt), "-Destino", str(tmp)], capture_output=True, text=True, timeout=600,
+                           encoding="oem" if sys.platform == "win32" else None, errors="replace")   # consola de Windows
+        diapos = json.loads((tmp / "diapositivas.json").read_text(encoding="utf-8-sig")) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        r, diapos = None, None
+        detalle = str(e)
+    else:
+        lineas = [l.strip()[len("ERROR:"):].strip() for l in (r.stderr or "").splitlines() if l.strip().startswith("ERROR:")]
+        detalle = (lineas[0][:300] if lineas else (r.stderr or r.stdout or "").strip()[:300]) if r.returncode != 0 else ""
+    if not diapos:
+        shutil.rmtree(tmp, ignore_errors=True)
+        rep.error(f"Pipeline: no se pudo convertir {ppt.name} a imágenes (se necesita PowerPoint en este equipo). "
+                  + COMO_EXPORTAR_A_MANO, [f"motivo: {detalle}"] if detalle else ())
+        return None
+    if isinstance(diapos, dict):
+        diapos = [diapos]
+    visibles = [d for d in diapos if not d.get("oculta")]
+    ocultas = [d["n"] for d in diapos if d.get("oculta")]
+    titulos = titulos_diapositivas(visibles)
+    lam = []
+    for i, (d, t) in enumerate(zip(visibles, titulos), start=1):
+        png = tmp / d["archivo"]
+        if not png.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+            rep.error(f"Pipeline: PowerPoint no exportó la diapositiva {d['n']} de {ppt.name}. " + COMO_EXPORTAR_A_MANO)
+            return None
+        lam.append(dict(origen=png, archivo=f"{i:02d}-{slug(t)}.png", titulo=t, diapositiva=d["n"]))
+    rep.ok(f"Pipeline: {ppt.name} (PPT del {fecha_larga(fecha)}) → {len(lam)} lámina(s)"
+           + (f"; diapositivas ocultas omitidas: {', '.join(map(str, ocultas))}" if ocultas else "") + ".")
+    return dict(ppt=ppt, fecha=fecha, laminas=lam, tmp=tmp)
+
+
+def instalar_pipeline(rep: Reporte, prep: dict):
+    """Reemplaza las láminas de laminas/pipeline/ por las del PPT, escribe indice.json y mueve el PPT a referencia/.
+    Solo se llama cuando el build no tiene errores."""
+    carpeta = DIR_LAMINAS / "pipeline"
+    for viejo in carpeta.iterdir():
+        if viejo.is_file() and (viejo.suffix.lower() in EXT_LAMINAS or viejo.name == INDICE_LAMINAS):
+            viejo.unlink()
+    for l in prep["laminas"]:
+        shutil.copyfile(l["origen"], carpeta / l["archivo"])
+    indice = dict(fecha=prep["fecha"].isoformat(), origen=prep["ppt"].name,
+                  generado=dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                  laminas=[dict(archivo=l["archivo"], titulo=l["titulo"], diapositiva=l["diapositiva"]) for l in prep["laminas"]])
+    (carpeta / INDICE_LAMINAS).write_bytes(volcar(indice, indent=2))
+    DIR_REFERENCIA.mkdir(exist_ok=True)
+    destino = DIR_REFERENCIA / prep["ppt"].name
+    if destino.exists():
+        destino.unlink()
+    shutil.move(str(prep["ppt"]), str(destino))
+    shutil.rmtree(prep["tmp"], ignore_errors=True)
+    rep.titulo(TIT_LAMINAS)
+    rep.info(f"Pipeline: láminas anteriores reemplazadas; {prep['ppt'].name} movido a referencia/.")
+
+
 def copiar_laminas(rep: Reporte, escribir: bool):
-    rep.titulo("Láminas (laminas/ → docs/laminas/)")
+    rep.titulo(TIT_LAMINAS)
     manifest = {}
     for sec in SECCIONES_LAMINAS:
         origen, destino = DIR_LAMINAS / sec, DIR_DOCS_LAMINAS / sec
         archivos = []
         if origen.is_dir():
             archivos = [p for p in origen.iterdir() if p.is_file() and p.suffix.lower() in EXT_LAMINAS]
+        indice = {}
+        if (origen / INDICE_LAMINAS).exists():
+            indice = json.loads((origen / INDICE_LAMINAS).read_text(encoding="utf-8"))
+        titulos = {l["archivo"]: l["titulo"] for l in indice.get("laminas", [])}
 
         def orden(p):
             m = re.match(r"^(\d+)", p.stem)
@@ -1062,9 +1196,11 @@ def copiar_laminas(rep: Reporte, escribir: bool):
             rep.adv(f"laminas/{sec}: {len(sin_prefijo)} imagen(es) sin prefijo NN; quedan al final.", sin_prefijo)
         lista = []
         for p in archivos:
-            titulo = re.sub(r"^\d+[\s_-]*", "", p.stem)
-            titulo = re.sub(r"[_-]+", " ", titulo).strip()
-            titulo = (titulo[:1].upper() + titulo[1:]) if titulo else p.stem
+            titulo = titulos.get(p.name)
+            if not titulo:   # sin índice: el título sale del nombre del archivo
+                titulo = re.sub(r"^\d+[\s_-]*", "", p.stem)
+                titulo = re.sub(r"[_-]+", " ", titulo).strip()
+                titulo = (titulo[:1].upper() + titulo[1:]) if titulo else p.stem
             m = re.match(r"^(\d+)", p.stem)
             datos = p.read_bytes()
             # version: el panel la agrega como ?v= para que una lámina reemplazada con el mismo nombre no salga del caché
@@ -1079,11 +1215,20 @@ def copiar_laminas(rep: Reporte, escribir: bool):
                     viejo.unlink()
             for p in archivos:
                 shutil.copy2(p, destino / p.name)
+        # Fecha de las láminas: la del PPT (indice.json, pipeline) o la última modificación de las imágenes
+        if indice.get("fecha"):
+            fecha, fuente_fecha = indice["fecha"], f"fecha del PPT ({indice.get('origen', '')})"
+        elif archivos:
+            fecha = dt.date.fromtimestamp(max(p.stat().st_mtime for p in archivos)).isoformat()
+            fuente_fecha = "última modificación de las imágenes"
+        else:
+            fecha = fuente_fecha = None
         if archivos:
-            rep.ok(f"{sec}: {len(archivos)} imagen(es).")
+            rep.ok(f"{sec}: {len(archivos)} imagen(es); fecha {fecha_larga(dt.date.fromisoformat(fecha))}, {fuente_fecha}: "
+                   + "; ".join(f"{l['archivo'].rsplit('/', 1)[-1]} = “{l['titulo']}”" for l in lista))
         else:
             rep.adv(f"laminas/{sec}/ no tiene imágenes; la sección quedará vacía en el panel.")
-        manifest[sec] = lista
+        manifest[sec] = dict(fecha=fecha, fuente_fecha=fuente_fecha, laminas=lista)
     return manifest
 
 
@@ -1253,7 +1398,13 @@ def main() -> int:
     if revisadas and not any("trae fechas" in e for e in rep.errores):
         rep.ok(f"{revisadas} tabla(s) con 'Propietario de oportunidad' revisadas; ninguna trae fechas.")
 
+    prep_pipeline = preparar_pipeline(rep)   # PPT → imágenes en carpeta temporal (ERROR si no se puede)
     hay_error = bool(rep.errores)
+    if prep_pipeline:
+        if hay_error:   # el PPT queda en laminas/pipeline/ y se convierte en el próximo build
+            shutil.rmtree(prep_pipeline["tmp"], ignore_errors=True)
+        else:
+            instalar_pipeline(rep, prep_pipeline)
     laminas = copiar_laminas(rep, escribir=not hay_error)
 
     # ---- Escritura ----

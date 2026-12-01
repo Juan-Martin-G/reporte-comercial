@@ -78,6 +78,7 @@
     const punteros = new Map();
     let gesto = null, ultimoToque = { t: 0, x: 0, y: 0 };
     lienzo.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary) { punteros.clear(); gesto = null; }   // un nuevo primer dedo: descarta punteros que no avisaron al soltarse
       lienzo.setPointerCapture(e.pointerId);
       punteros.set(e.pointerId, [e.clientX, e.clientY]);
       if (punteros.size === 1) gesto = { tipo: 'uno', x0: e.clientX, y0: e.clientY, tx0: v.tx, ty0: v.ty, movio: false };
@@ -128,6 +129,7 @@
     };
     lienzo.addEventListener('pointerup', soltar);
     lienzo.addEventListener('pointercancel', soltar);
+    lienzo.addEventListener('lostpointercapture', (e) => { if (punteros.has(e.pointerId)) soltar(e); });
     lienzo.addEventListener('wheel', (e) => { e.preventDefault(); const [px, py] = relativo(e.clientX, e.clientY); zoomEn(v.s * Math.exp(-e.deltaY * 0.0015), px, py); }, { passive: false });
     img.addEventListener('load', () => { limitar(); aplicar(); });
     dlg.addEventListener('keydown', (e) => {
@@ -161,7 +163,17 @@
     id: gal.id, titulo: gal.titulo, nav: gal.nav, datos: [],
     bajada: gal.bajada + ' Equivale a las páginas ' + gal.paginas + ' del Power BI.',
     render(cont, ctx) {
-      const lista = ((ctx.manifest.laminas || {})[gal.id] || []);
+      const info = (ctx.manifest.laminas || {})[gal.id] || {};
+      const lista = Array.isArray(info) ? info : (info.laminas || []);
+      // Fecha de las láminas (del PPT o de las imágenes), separada de la fecha de corte de Facturación
+      if (lista.length && info.fecha) {
+        const esPpt = /PPT/.test(info.fuente_fecha || '');
+        cont.append(h('p', { class: 'fechas-datos' },
+          esPpt ? 'Láminas del PPT del ' : 'Láminas actualizadas el ', h('b', { text: P.F.fecha(info.fecha) }),
+          esPpt ? '' : ' (última modificación de las imágenes)',
+          h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('br', { class: 'solo-movil' }),
+          'Facturación al ', h('b', { text: P.F.fecha(ctx.manifest.fecha_corte) }), ' (fecha de corte)'));
+      }
       if (!lista.length) {
         cont.append(P.tarjeta('Sin láminas cargadas', null,
           h('p', { class: 'nota', text: 'Esta actualización no trae imágenes en laminas/' + gal.id + '/.' }),

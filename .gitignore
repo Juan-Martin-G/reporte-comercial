@@ -4,6 +4,7 @@ referencia/
 *.xlsx
 *.xlsm
 *.pbix
+*.pptx
 ~$*
 
 # Python y sistema

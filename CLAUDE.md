@@ -48,12 +48,13 @@ __pycache__/
 Criterio vigente desde el 12-11-2026 (decisión de Juan Martín).
 
 - El panel es de uso exclusivo de GEMCO. **Los datos se muestran tal como vienen del Excel: no se enmascara, anonimiza ni oculta información.** `Nombre Cliente` y `Nombre Producto` (incluidas las glosas de factura y las líneas sin monto) se exportan sin modificar. No agregar reglas de omisión ni chequeos que detengan el build por RUT, correos u otros datos personales.
-- **Nunca** commitear Excel, .pbix ni nada de `data/raw/` o `referencia/`. Si algo se sube por error, avisar: queda en el historial de git aunque se borre.
-- **No hacer push a un repo público hasta que Juan Martín confirme que la seguridad está lista.** Mientras tanto el repo es solo local. Los JSON de `docs/data/` contienen datos de clientes y glosas con datos personales.
+- **Nunca** commitear Excel, .pbix, .pptx ni nada de `data/raw/` o `referencia/`. Si algo se sube por error, avisar: queda en el historial de git aunque se borre.
+- **Seguridad definida (decisión de Juan Martín, 01-12-2026, opción "a"):** repositorio **público** con los JSON de `docs/data/` **en claro**, y como única barrera la validación de correo + código por EmailJS en JS (`docs/assets/js/acceso.js`). Juan Martín conoce el alcance: el acceso es solo una barrera visual; cualquiera puede descargar los JSON (clientes, glosas con datos personales, márgenes, TecService) desde el repositorio o desde la URL de Pages sin pasar por el login, y lo publicado queda en el historial de git. Con esta definición **se puede hacer push**.
+- **Mejora futura (opción "b", como el repo de Existencias):** cifrar los datos con AES-256-GCM (clave por PBKDF2 desde una frase secreta que llega en el correo de EmailJS) y publicar un solo `.enc` en vez de los JSON. Es la única forma de proteger los datos con un repo público.
 - `build.py` exporta **solo las columnas que el panel usa**; no agregar columnas extra. Por no usarse en el panel siguen fuera: Rut, Correo_Clie, Nombre del contacto, Descripción de casos, Titular, Cod. SalesForce.
 - No se migran y no se leen: hoja `Reporte Comisiones` (sueldos), tabla `Vendedores` (EBITDA por vendedor, página oculta en PBI), hojas `BASE Guillermo (Junio)`, `QUERY SAP (...)`, `Validación`, `Hoja1`.
 - **Excluir** las partidas de PPTO `PPTO / Privado /2025` y `PPTO / Público /2025` (son números aleatorios). El resto de las partidas de `Real_PPTO` sí se usan.
-- Acceso: pantalla de validación de correo en JS, igual a la de los otros repos de Juan Martín (él entrega el archivo/snippet). Es una barrera visual, no seguridad real; no prometer más que eso.
+- Acceso (`docs/assets/js/acceso.js`, adaptado de `login.js` de Cumplimiento de proveedores): correo autorizado → código de 6 dígitos por EmailJS (mismo servicio y plantilla) → el panel arranca recién validado el código (`<html class="sin-acceso">` oculta todo; `Panel.iniciar()` lo llama acceso.js). Sesión en `sessionStorage` con claves propias `rc_*` (dura hasta cerrar la pestaña); botón "Cerrar sesión" en la cabecera. Correos autorizados en `ACCESO.autorizados` (y dominios completos en `ACCESO.dominios`). Es una barrera visual, no seguridad real; no prometer más que eso.
 
 ## Fuentes: tablas de Excel (ListObjects) a leer
 
@@ -158,22 +159,27 @@ Visitas (01-12-2026):
 - La sección muestra la fecha de los datos de Visitas = último día con visitas registradas, aparte de la fecha de corte de Facturación. `build.py` la toma del registro de visitas del libro de Visitas (hoja "Cobertura - TODOS", tabla `Tabla1`), leyendo **solo** la columna Fecha (las demás traen clientes, contactos y comentarios y no se leen ni se exportan); queda en `manifest.json → visitas_datos`. ADVERTENCIA si el mes de esa fecha no es el último mes con visitas de `Visitas_Total`.
 - Mes por defecto = último mes con visitas > 0 (no el último bloque del archivo). Los meses en 0 (p. ej. diciembre ya creado) se pueden elegir y muestran "Sin visitas registradas". "Mes en curso" = mes de la última visita.
 
-## Pendiente antes de cualquier push
+Láminas (01-12-2026):
+- **Pipeline:** cada semana Juan Martín deja el PPT en `laminas/pipeline/` con la fecha AAAAMMDD en el nombre (ej. "20261104 Pipeline GEMCO.pptx"). `build.py` toma el más reciente y lo exporta con PowerPoint (COM, `scripts/exportar_pptx.ps1`, solo lectura) a PNG de 1920 px, una lámina por diapositiva visible, en su orden. Los títulos salen del título de cada diapositiva (sin el prefijo "PIPELINE COMERCIAL"; si un título se repite se le agrega el subtítulo), así que la cantidad de láminas se adapta sola (p. ej. Endoscopía 1/2 y 2/2). Si el build no tiene errores: borra los PNG anteriores, escribe `laminas/pipeline/indice.json` (fecha, PPT de origen, títulos) y mueve el PPT a `referencia/`. Si hay errores en otra validación, no toca nada y el PPT se convierte en el próximo build. ERROR si el nombre no trae fecha o si no se puede convertir (sin PowerPoint), con instrucciones para exportar a mano.
+- **Inventario:** imágenes que deja Juan Martín, ordenadas por prefijo NN (P29–P32); título desde el nombre del archivo.
+- Cada galería muestra la fecha de sus láminas (Pipeline: fecha del PPT; Inventario: última modificación de las imágenes), separada de la fecha de corte de Facturación. Quedan en `manifest.json → laminas.<sección>.fecha`.
 
-1. **Pantalla de acceso:** conectar `referencia/acceso-email.js` (Juan Martín lo entrega) según el comentario de `docs/index.html`. Es una barrera visual, no seguridad real.
-2. **Láminas:** cargar las imágenes de Pipeline (P16–P27) e Inventario (P29–P32) en `laminas/pipeline/` y `laminas/inventario/` (`NN-titulo.png`) y revisar la galería con imágenes reales. Hoy las dos secciones muestran "Sin láminas cargadas".
-3. **Seguridad del repo:** que Juan Martín confirme dónde y cómo se publica (repo privado o público, GitHub Pages, quién tiene acceso). Los JSON de `docs/data/` contienen nombres de clientes, glosas de factura y datos de TecService. Hasta esa confirmación el repo es solo local: commits sí, push no.
-4. **Comparación con un PDF nuevo del PBI** exportado al mismo corte: repetir el contraste de las secciones 1 a 9 y reportar diferencias con su causa.
+## Pendiente
+
+1. **Correos autorizados:** confirmar la lista de `ACCESO.autorizados` en `docs/assets/js/acceso.js` (hoy, copia provisoria de los 6 correos de Cumplimiento de proveedores).
+2. **Primer push:** crear el repo público `reporte-comercial`, push de `main` y GitHub Pages desde `main /docs`; probar el ingreso con un correo real (las pruebas locales interceptan EmailJS y no envían correos).
+3. **Comparación con un PDF nuevo del PBI** exportado al mismo corte: repetir el contraste de las secciones 1 a 9 y reportar diferencias con su causa.
+4. Mejora futura: datos cifrados (opción "b", ver Reglas de datos y seguridad).
 
 ## Flujo semanal (README)
 
 El paso a paso, con qué hacer ante cada error y advertencia, está en `README.md`. En resumen:
 1. Actualizar los Excel; escribir la fecha de corte en `Real_PPTO!J142`; guardar y cerrar desde Excel (para que las fórmulas queden recalculadas).
 2. Copiarlos a `data/raw/` con prefijo AAAAMMDD; mover los anteriores a `data/raw/old/`.
-3. Reemplazar las imágenes en `laminas/`.
-4. `python scripts/build.py` y revisar errores y advertencias.
-5. Revisar en local: `python -m http.server -d docs`.
-6. Commit solo de `docs/` y `laminas/`. Push: solo cuando Juan Martín haya confirmado que la seguridad está lista.
+3. Dejar el PPT de Pipeline de la semana en `laminas/pipeline/` (con fecha AAAAMMDD en el nombre) y, si cambiaron, las imágenes de `laminas/inventario/`.
+4. `python scripts/build.py` y revisar errores y advertencias (convierte el PPT y lo mueve a `referencia/`).
+5. Revisar en local: `python -m http.server -d docs` (pide el ingreso con correo y código).
+6. Commit solo de `docs/` y `laminas/`, y push.
 
 ## Forma de trabajo
 
