@@ -22,15 +22,22 @@ window.PANEL_ESPERA_ACCESO = true;   // app.js no arranca solo: lo arranca este 
     timeoutEnvioMs: 15000,
     esperaReenvioSeg: 45,
     vigenciaCodigoMs: 15 * 60 * 1000,
-    // Correos autorizados (en minúsculas). PROVISORIO: copia de Cumplimiento de proveedores, pendiente de
-    // confirmación de Juan Martín.
+    // Correos autorizados (lista definida por Juan Martín, 01-12-2026). Se comparan sin distinguir mayúsculas
+    // y sin espacios. Para agregar o quitar personas: editar esta lista, commit y push.
     autorizados: [
-      'juanmartin.brante@gemco.cl',
-      'cristobal.munoz@aspencapital.cl',
-      'pedro.delrio@gemco.cl',
-      'diego.benavides@gemco.cl',
-      'guillermo.pizarro@sassa.cl',
+      'marcelo.ruminot@gemco.cl',
+      'rafael.vergara@gemco.cl',
+      'paula.salinas@gemco.cl',
+      'juan.vergara@aspencapital.cl',
       'cristian.valenzuela@aspencapital.cl',
+      'diego.benavides@gemco.cl',
+      'dinamarcamuller@gmail.com',
+      'c.munoza@gemco.cl',
+      'ignacio.cargioli@aspencapital.cl',
+      'karen.morales@gemco.cl',
+      'jalarcon@gemco.cl',
+      'cristobal.munoz@aspencapital.cl',
+      'juanmartin.brante@gemco.cl',
     ],
     // Dominios completos autorizados, p. ej. ['gemco.cl'] (vacío = solo la lista de arriba).
     dominios: [],
@@ -49,10 +56,13 @@ window.PANEL_ESPERA_ACCESO = true;   // app.js no arranca solo: lo arranca este 
     del: (...ks) => { try { ks.forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* sin almacenamiento */ } },
   };
 
-  const normEmail = (e) => String(e || '').trim().toLowerCase();
+  // Sin distinguir mayúsculas y sin espacios (también los de en medio, p. ej. al copiar y pegar).
+  const normEmail = (e) => String(e || '').replace(/\s+/g, '').toLowerCase();
+  const AUTORIZADOS = ACCESO.autorizados.map(normEmail);
+  const DOMINIOS = ACCESO.dominios.map((d) => normEmail(d).replace(/^@/, ''));
   const esAutorizado = (e) => {
     const m = normEmail(e);
-    return ACCESO.autorizados.includes(m) || ACCESO.dominios.some((d) => m.endsWith('@' + d));
+    return AUTORIZADOS.includes(m) || DOMINIOS.some((d) => m.endsWith('@' + d));
   };
   function generarCodigo() {
     const n = new Uint32Array(1);

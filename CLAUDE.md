@@ -166,7 +166,7 @@ Láminas (01-12-2026):
 
 ## Pendiente
 
-1. **Correos autorizados:** confirmar la lista de `ACCESO.autorizados` en `docs/assets/js/acceso.js` (hoy, copia provisoria de los 6 correos de Cumplimiento de proveedores).
+1. **Correos autorizados:** lista definida (13 correos, 01-12-2026) en `ACCESO.autorizados` de `docs/assets/js/acceso.js`; se edita ahí (ver README).
 2. **Primer push:** crear el repo público `reporte-comercial`, push de `main` y GitHub Pages desde `main /docs`; probar el ingreso con un correo real (las pruebas locales interceptan EmailJS y no envían correos).
 3. **Comparación con un PDF nuevo del PBI** exportado al mismo corte: repetir el contraste de las secciones 1 a 9 y reportar diferencias con su causa.
 4. Mejora futura: datos cifrados (opción "b", ver Reglas de datos y seguridad).

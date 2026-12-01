@@ -68,9 +68,12 @@ desde cdnjs, así que la revisión local necesita internet.
 ## Seguridad y acceso
 
 - **Ingreso:** correo autorizado → código de 6 dígitos enviado con EmailJS → el panel se abre. La
-  sesión dura hasta cerrar la pestaña; "Cerrar sesión" está en la cabecera. Para agregar o quitar
-  personas, editar `ACCESO.autorizados` (o `ACCESO.dominios`, para un dominio completo) en
-  `docs/assets/js/acceso.js`, y hacer commit y push.
+  sesión dura hasta cerrar la pestaña; "Cerrar sesión" está en la cabecera.
+- **Lista de correos autorizados:** está en `docs/assets/js/acceso.js`, en `ACCESO.autorizados`
+  (cerca del inicio del archivo; un correo por línea, entre comillas y con coma al final). Para un
+  dominio completo se puede usar `ACCESO.dominios`, por ejemplo `['gemco.cl']`. Los correos se comparan
+  sin distinguir mayúsculas y sin espacios. Después de editar: `git add docs`, `git commit` y
+  `git push`; el cambio queda en línea en 1–2 minutos. La lista es visible en el repositorio público.
 - **Alcance (decisión de Juan Martín, 01-12-2026):** el repositorio es **público** y los datos de
   `docs/data/*.json` van **en claro**. El ingreso es solo una barrera visual: cualquiera puede
   descargar esos archivos desde GitHub o desde la URL de Pages sin pasar por el ingreso, y lo
