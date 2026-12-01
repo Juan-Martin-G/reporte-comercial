@@ -115,6 +115,9 @@ Imprimir un reporte al final. Un error detiene el build; una advertencia no.
 8. ERROR (desde el 01-12-2026, `MISMO_MES_AA_ES_ERROR = True`): en `Ingresos_Por_Semana`, "$ (vs Mismo Mes AA)" ≠ Σ `Tabla1` (Tipo=Factura) del mismo período del año anterior, tolerancia 0,001 MM$. Mes actual = mes de la fecha de corte (J142); período según `MISMO_MES_AA_PERIODO` ("mes_completo" o "hasta_corte" = del día 1 al día de la fecha de corte). Líneas contra su Catalogo; subtotales contra la suma de sus líneas (Recurrentes/No Recurrentes por Empresa y por la columna Linea de Negocio de Tabla1; "Ingresos Totales (X)" por Empresa X).
 9. ADVERTENCIA: en `Ingresos_Por_Semana`, alguna columna "Delta (%)" no tiene la misma fórmula en todas las filas (se comparan las fórmulas con las filas relativas normalizadas). Lista las filas que difieren de la mayoría.
 10. ADVERTENCIA: valores de `Catalogo` de las facturas de `Tabla1` que no son línea de `Real_PPTO` (variantes de escritura, p. ej. "INCARDIA"). "Sin Catalogar" queda en la validación 4.
+11. ERROR: una celda numérica de cualquier tabla exportada o de `Real_PPTO` trae texto (el Excel la ignora al sumar). Lista las celdas (Hoja!A1). Los valores de error de Excel (#N/A, #DIV/0!…) en columnas numéricas y los valores que no calzan en columnas de fecha siguen como ADVERTENCIA.
+12. ERROR: una celda con valor (no fórmula) de cualquier hoja del libro de Facturación tiene un número dañado por reemplazo: dígitos con comillas en medio, como `283""11267674` (pasó el 01-12-2026 por un Ctrl+H que cambió ",0" por ""). Solo textos que parecen números, para no marcar glosas con pulgadas. Lista las celdas. Las hojas que no se leen (Reporte Comisiones, BASE Guillermo, QUERY SAP, Validación, Hoja1) quedan fuera.
+13. ERROR en `Visitas_Total`: un ejecutivo aparece dos veces en el mismo mes y año, o un mes es idéntico a otro (todos los ejecutivos en común, al menos 3 con visitas, con las mismas visitas por semana: bloque copiado sin actualizar). Los ejecutivos que dejan de aparecer de un mes a otro van solo como nota informativa, con nombre y último mes registrado: es esperado, porque dejaron la empresa (p. ej. Mauricio Muñoz, último mes septiembre 2026).
 
 ## Panel (docs/index.html)
 
@@ -147,11 +150,25 @@ Decisiones de la fase 3 (25-11-2026):
 - TecService, casos históricos: los clientes "Gemco" y "GEMCO S.A." (filtro de página de P35–P36) se tratan como intercompañía: fuera por defecto, con opción de incluirlos y el conteo excluido a la vista.
 - Los filtros de visual de P39 (N° de factura > 39486 / 39290 y OC de garantía) no se aplican; el panel informa cuánto dejarían fuera (hoy, nada).
 
-No migrar: P07 y P09 (ocultas en el PBI), el instructivo (reemplazarlo por ayudas breves en los filtros).
+Fase 5 (01-12-2026):
+- Pipeline e Inventario son dos secciones (10 y 11) en `docs/assets/js/laminas.js`. Sin imágenes muestran "Sin láminas cargadas" con las instrucciones; no se generan imágenes de relleno. Visor a pantalla completa: pellizcar o doble toque para acercar, arrastrar para mover, deslizar para cambiar, botones − / + / 1:1, enlace para abrir la imagen sola; en escritorio, rueda, flechas, + / − / 0 y Esc. El manifest trae `version` (hash) por lámina y el panel la agrega como `?v=` para que una lámina reemplazada con el mismo nombre no salga del caché.
+- Móvil (< 640 px): en las barras horizontales el nombre va sobre la barra, a todo el ancho; las tablas muestran un degradado en el borde derecho mientras quedan columnas por ver; columnas de texto (Marca, Cliente, Propietario, Estado) alineadas a la izquierda con ancho acotado y texto completo en el `title`; texto mínimo de 12 px en encabezados de tabla, pie y escala de colores.
+
+Visitas (01-12-2026):
+- La sección muestra la fecha de los datos de Visitas = último día con visitas registradas, aparte de la fecha de corte de Facturación. `build.py` la toma del registro de visitas del libro de Visitas (hoja "Cobertura - TODOS", tabla `Tabla1`), leyendo **solo** la columna Fecha (las demás traen clientes, contactos y comentarios y no se leen ni se exportan); queda en `manifest.json → visitas_datos`. ADVERTENCIA si el mes de esa fecha no es el último mes con visitas de `Visitas_Total`.
+- Mes por defecto = último mes con visitas > 0 (no el último bloque del archivo). Los meses en 0 (p. ej. diciembre ya creado) se pueden elegir y muestran "Sin visitas registradas". "Mes en curso" = mes de la última visita.
+
+## Pendiente antes de cualquier push
+
+1. **Pantalla de acceso:** conectar `referencia/acceso-email.js` (Juan Martín lo entrega) según el comentario de `docs/index.html`. Es una barrera visual, no seguridad real.
+2. **Láminas:** cargar las imágenes de Pipeline (P16–P27) e Inventario (P29–P32) en `laminas/pipeline/` y `laminas/inventario/` (`NN-titulo.png`) y revisar la galería con imágenes reales. Hoy las dos secciones muestran "Sin láminas cargadas".
+3. **Seguridad del repo:** que Juan Martín confirme dónde y cómo se publica (repo privado o público, GitHub Pages, quién tiene acceso). Los JSON de `docs/data/` contienen nombres de clientes, glosas de factura y datos de TecService. Hasta esa confirmación el repo es solo local: commits sí, push no.
+4. **Comparación con un PDF nuevo del PBI** exportado al mismo corte: repetir el contraste de las secciones 1 a 9 y reportar diferencias con su causa.
 
 ## Flujo semanal (README)
 
-1. Actualizar los Excel como siempre y guardarlos desde Excel (para que las fórmulas queden recalculadas).
+El paso a paso, con qué hacer ante cada error y advertencia, está en `README.md`. En resumen:
+1. Actualizar los Excel; escribir la fecha de corte en `Real_PPTO!J142`; guardar y cerrar desde Excel (para que las fórmulas queden recalculadas).
 2. Copiarlos a `data/raw/` con prefijo AAAAMMDD; mover los anteriores a `data/raw/old/`.
 3. Reemplazar las imágenes en `laminas/`.
 4. `python scripts/build.py` y revisar errores y advertencias.

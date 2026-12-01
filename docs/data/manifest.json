@@ -1,24 +1,36 @@
 {
-  "generado": "2026-11-24T13:18:44",
+  "generado": "2026-12-01T11:20:23",
   "fuentes": {
     "facturacion": {
       "archivo": "20261120 Facturacion.xlsx",
       "fecha_prefijo": "2026-11-20",
-      "modificado": "2026-11-20T13:19:13"
+      "modificado": "2026-12-01T11:16:31"
     },
     "visitas": {
-      "archivo": "20261120 Visitas.xlsx",
-      "fecha_prefijo": "2026-11-20",
-      "modificado": "2026-11-20T13:13:42"
+      "archivo": "20261127 Visitas.xlsx",
+      "fecha_prefijo": "2026-11-27",
+      "modificado": "2026-12-01T11:03:49"
     }
   },
   "fecha_corte": "2026-11-20",
+  "fecha_corte_celda": "Real_PPTO!J142",
+  "fecha_max_facturas": "2026-11-20",
   "semana_corte": {
     "desde": "2026-11-16",
     "hasta": "2026-11-20",
     "texto": "16-20 de Noviembre del 2026"
   },
-  "fecha_calculo": "2026-11-20",
+  "semana_aa": {
+    "celda": "Real_PPTO!G105",
+    "semana": 47
+  },
+  "visitas_datos": {
+    "fecha": "2026-11-30",
+    "hoja": "Cobertura - TODOS",
+    "tabla": "Tabla1",
+    "columna": "Fecha",
+    "visitas": 11781
+  },
   "anio_en_curso": 2026,
   "tablas": {
     "facturacion": {
@@ -41,11 +53,10 @@
         "Marca",
         "Nombre Producto",
         "Cantidad",
-        "Precio Venta",
         "Total Linea Venta",
         "Total Costo Linea"
       ],
-      "bytes": 1582837
+      "bytes": 1435410
     },
     "provisiones": {
       "archivo": "provisiones.json",
@@ -137,7 +148,7 @@
         "Delta ($) (vs Mismo Mes AA)",
         "Delta (%) (vs Mismo Mes AA)"
       ],
-      "bytes": 3975
+      "bytes": 3843
     },
     "publico_privado": {
       "archivo": "publico_privado.json",
@@ -291,9 +302,9 @@
       "archivo": "visitas.json",
       "tabla": "Visitas_Total",
       "hoja": "Tabla General",
-      "rango": "B3:P300",
-      "filas_excel": 297,
-      "filas": 268,
+      "rango": "B3:P314",
+      "filas_excel": 311,
+      "filas": 279,
       "columnas": [
         "_fila",
         "Vendedor",
@@ -310,7 +321,7 @@
         "KPI Visitas Diarias",
         "Meta Visitas"
       ],
-      "bytes": 19413
+      "bytes": 20165
     }
   },
   "totales_control": {
@@ -348,15 +359,13 @@
     "advertencias": [
       "Tabla1: 14 factura(s) con Catalogo = \"Sin Catalogar\"; monto CLP 0.",
       "Tabla1: 14 factura(s) con Empresa 3 vacía o #N/A; monto CLP 0.",
-      "Ingresos_Por_Semana: '$ (vs Mismo Mes AA)' no coincide con la facturación del 1 al 20 de noviembre del año anterior en 16 de 16 filas.",
-      "Ingresos_Por_Semana (Real_PPTO!A143:T159): la fórmula de 'Delta (%) (vs PPTO)' no es igual en todas las filas: 2 fila(s) distinta(s) de la que usan 14 filas (ej. fila 145 MMQ: =+IFERROR(M145/L145,\"\")).",
-      "Ingresos_Por_Semana (Real_PPTO!A143:T159): la fórmula de 'Delta (%) (vs Mes Anterior)' no es igual en todas las filas: 3 fila(s) distinta(s) de la que usan 13 filas (ej. fila 144 Ingresos Recurrentes: =+IFERROR(P144/O144,0)).",
+      "Los archivos tienen prefijos distintos: Facturacion 20-11-2026, Visitas 27-11-2026.",
       "laminas/pipeline/ no tiene imágenes; la sección quedará vacía en el panel.",
       "laminas/inventario/ no tiene imágenes; la sección quedará vacía en el panel."
     ]
   },
   "notas": [
-    "Visitas_Total: la columna Mes se exporta en minúsculas (254 de 268 valores cambiados; en el Excel el mismo mes viene escrito de dos formas)."
+    "Visitas_Total: la columna Mes se exporta en minúsculas (279 de 279 valores cambiados; en el Excel el mismo mes viene escrito de dos formas)."
   ],
   "laminas": {
     "pipeline": [],

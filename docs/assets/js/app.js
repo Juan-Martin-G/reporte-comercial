@@ -140,6 +140,27 @@
       splitNumber: 4,
     }, extra),
   };
+  /** Teléfono (< 640 px): en barras horizontales el nombre va sobre la barra, a todo el ancho, en vez de truncarse al costado. */
+  const MQ_ESTRECHO = window.matchMedia('(max-width: 639px)');
+  Panel.estrecho = () => MQ_ESTRECHO.matches;
+  /**
+   * Eje de categorías para barras horizontales. Devuelve {yAxis, fila, barra, top}: fila = alto por categoría (px),
+   * barra = grosor máximo, top = margen superior de la rejilla. ancho = ancho máximo del rótulo al costado (escritorio).
+   */
+  Panel.ejeBarrasH = function (categorias, { ancho = 150, fila = 30 } = {}) {
+    const t = Panel.t;
+    if (!Panel.estrecho()) {
+      return { yAxis: Panel.ejes.cat(categorias, { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: ancho, overflow: 'truncate' } }), fila, barra: 18, top: 14 };
+    }
+    return {
+      yAxis: Panel.ejes.cat(categorias, {
+        inverse: true, z: 5, axisLine: { show: false },
+        axisLabel: { inside: true, align: 'left', verticalAlign: 'bottom', padding: [0, 0, 10, 1], color: t.texto2, fontSize: 12, width: Math.max(160, window.innerWidth - 90), overflow: 'truncate' },
+      }),
+      fila: fila + 16, barra: 14, top: 26,
+    };
+  };
+
   Panel.tip = function (extra) {
     const t = Panel.t;
     return Object.assign({
@@ -189,7 +210,7 @@
   Panel.tabla = function ({ cols, filas, clase, titulo }) {
     const tabla = h('table', { class: 'datos' });
     if (titulo) tabla.append(h('caption', { text: titulo }));
-    tabla.append(h('thead', null, h('tr', null, cols.map((c) => h('th', { scope: 'col', text: c.t })))));
+    tabla.append(h('thead', null, h('tr', null, cols.map((c) => h('th', { scope: 'col', class: c.texto ? 'txt' : null, text: c.t })))));
     const cuerpo = h('tbody');
     filas.forEach((f) => {
       if (f && f.grupo !== undefined) { cuerpo.append(h('tr', { class: 'grupo' }, h('th', { scope: 'rowgroup', colspan: cols.length, text: f.grupo }))); return; }
@@ -197,12 +218,20 @@
       cols.forEach((c, i) => {
         const v = c.v(f);
         const cont = vacio(v) ? '' : v;
-        tr.append(i === 0 ? h('th', { scope: 'row' }, cont) : h('td', { class: cont === '' ? 'vacio' : null }, cont));
+        // c.texto: columna de texto (a la izquierda, ancho acotado y texto completo en el title)
+        tr.append(i === 0 ? h('th', { scope: 'row' }, cont)
+          : h('td', { class: [cont === '' ? 'vacio' : '', c.texto ? 'txt' : ''].join(' ').trim() || null, title: c.texto && typeof cont === 'string' ? cont : null }, cont));
       });
       cuerpo.append(tr);
     });
     tabla.append(cuerpo);
-    return h('div', { class: 'tabla-scroll', tabindex: '0', role: 'region', 'aria-label': titulo || 'Tabla de datos' }, tabla);
+    const scroll = h('div', { class: 'tabla-scroll', tabindex: '0', role: 'region', 'aria-label': titulo || 'Tabla de datos' }, tabla);
+    // Degradado en el borde derecho mientras quedan columnas por ver (en teléfono la tabla se desliza)
+    const marco = h('div', { class: 'tabla-marco' }, scroll);
+    const marcar = () => marco.classList.toggle('mas-der', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 2);
+    scroll.addEventListener('scroll', marcar, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(marcar).observe(scroll);
+    return marco;
   };
 
   /** Indicador: etiqueta, valor y detalle. */
@@ -264,9 +293,10 @@
     sel.addEventListener('change', () => Panel.fijar(clave, opciones[sel.selectedIndex].v));
     return h('label', { class: 'filtro' }, h('span', { class: 'etq', text: etiqueta }), sel);
   };
-  /** Chips. multi: lista de valores ([] = todos). Sin multi: un valor. todos: texto del chip que limpia. minimo: no deja menos de n. */
-  Panel.filtroChips = function ({ etiqueta, clave, opciones, multi, todos, desliza, minimo }) {
-    const actual = Panel.estado[clave];
+  /** Chips. multi: lista de valores ([] = todos). Sin multi: un valor. todos: texto del chip que limpia. minimo: no deja menos de n.
+   *  valor: valor vigente ya resuelto por la sección (p. ej. un valor por defecto calculado de los datos). */
+  Panel.filtroChips = function ({ etiqueta, clave, opciones, multi, todos, desliza, minimo, valor }) {
+    const actual = valor !== undefined ? valor : Panel.estado[clave];
     const lista = multi ? (actual || []) : null;
     const chip = (texto, activo, alHacerClic, tok, fid) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(!!activo), 'data-fid': fid, onclick: alHacerClic },
       tok ? h('span', { class: 'muestra', style: 'background:var(' + tok + ')' }) : null, texto);
@@ -316,6 +346,13 @@
     if (actual.pendiente) cuerpo.append(Panel.tarjeta('Sección en construcción', null, h('p', { class: 'nota', text: 'Se incorpora en la ' + actual.pendiente.toLowerCase() + ' de la migración.' })));
     else actual.render(cuerpo, ctx);
     crearPendientes();
+    // Filas de chips deslizables (teléfono): mostrar el chip marcado, sin mover la página
+    cont.querySelectorAll('.chips.desliza').forEach((g) => {
+      const a = g.querySelector('[aria-pressed="true"]');
+      if (!a || g.scrollWidth <= g.clientWidth) return;
+      const rg = g.getBoundingClientRect(), ra = a.getBoundingClientRect();
+      g.scrollLeft += (ra.left + ra.width / 2) - (rg.left + rg.width / 2);
+    });
     if (foco) { const el = cont.querySelector('[data-fid="' + (window.CSS && CSS.escape ? CSS.escape(foco) : foco) + '"]'); if (el) el.focus({ preventScroll: true }); }
   }
 
@@ -395,7 +432,7 @@
       partidas: [String(m.anio_en_curso), 'PPTO / ' + m.anio_en_curso, String(m.anio_en_curso - 1)],
       pptoPartida: 'PPTO / ' + m.anio_en_curso,
       anios: [], marca: '', pestana7: 'clientes', vista7: '', orden7: 'ing', modo7: '', inter7: false,
-      mesV: window.Calc.MESES[Number(m.fecha_corte.slice(5, 7)) - 1].toLowerCase(),
+      mesV: '',   // '' = último mes con visitas > 0 (lo resuelve la sección Visitas)
       ts9: 'abiertos', aniosTs: [], mesTs: 0, propTs: '', gemcoTs: false,
     }, recuperar());
     pintarEncabezado();
@@ -403,6 +440,7 @@
     let espera = null;
     window.addEventListener('resize', () => { clearTimeout(espera); espera = setTimeout(() => vivos.forEach((g) => g.resize()), 120); });
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pintar);
+    MQ_ESTRECHO.addEventListener('change', pintar);   // los gráficos de barras cambian de disposición entre teléfono y pantalla ancha
     mostrar();
   };
 

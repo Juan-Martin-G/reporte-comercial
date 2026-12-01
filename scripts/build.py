@@ -19,6 +19,7 @@ El script no recalcula lógica de negocio: solo lee, selecciona columnas, despiv
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import posixpath
 import re
@@ -83,6 +84,9 @@ MISMO_MES_AA_ES_ERROR = True
 # usan J142 en vez de TODAY(); K163 "Fecha de Hoy" sigue con TODAY() pero ninguna fórmula la usa y no se lee).
 CELDA_FECHA_CORTE = "J142"     # fecha de corte: la que muestra el panel
 CELDA_SEMANA_AA = "G105"       # =WEEKNUM(J142;2): el año anterior se acumula hasta esa semana
+# Registro de visitas (una fila por visita) del libro de Visitas: solo se lee la columna Fecha, para la fecha de los
+# datos de Visitas (último día con visitas registradas). Las demás columnas traen clientes, contactos y comentarios.
+VISITAS_REGISTRO = dict(tabla="Tabla1", hoja="Cobertura - TODOS", columna="Fecha")
 MAX_LISTADO = 30               # filas que se listan por validación antes de resumir
 EXT_LAMINAS = {".png", ".jpg", ".jpeg", ".webp"}
 SECCIONES_LAMINAS = ["pipeline", "inventario"]
@@ -220,6 +224,8 @@ class Reporte:
         self.errores: list[str] = []
         self.advertencias: list[str] = []
         self.secciones: list[tuple[str, list[str]]] = []
+        self.tablas_tipos: list[str] = []   # tablas revisadas en la validación 11
+        self.problemas_tipos = 0
 
     @property
     def lineas(self) -> list[str]:
@@ -366,8 +372,8 @@ def leer_tabla(wb, defs: dict, tabla: str, columnas: list[str]):
     return d, filas, max(r_fin - r_ini + 1, 0), vacias
 
 
-def convertir(v, tipo, problemas: dict, col: str):
-    """Valor de Excel -> valor JSON. Lo que no calza con el tipo queda en null y se cuenta."""
+def convertir(v, tipo, problemas: dict, col: str, fila=None):
+    """Valor de Excel -> valor JSON. Lo que no calza con el tipo queda en null y se anota (fila, tipo, valor)."""
     if isinstance(v, str):
         v = v.strip()
     if v is None or v == "":
@@ -392,14 +398,177 @@ def convertir(v, tipo, problemas: dict, col: str):
         d = parse_fecha(v)
         if d is not None:
             return d.strftime("%Y-%m-%d") if tipo == F else d.strftime("%Y-%m-%dT%H:%M")
-    problemas[col].append(v)
+    problemas[col].append((fila, tipo, v))
     return None
 
 
-def reportar_problemas(rep: Reporte, tabla: str, problemas: dict):
+RE_ERROR_EXCEL = re.compile(r"#(N/A|DIV/0!|VALUE!|VALOR!|REF!|NAME\?|NOMBRE\?|NUM!|NULL!|NULO!|SPILL!|DESBORDAMIENTO!|CALC!)", re.I)
+
+
+def celda_de(d: dict, col: str, fila) -> str:
+    """'Hoja!A1' de una columna de tabla (por su nombre) y fila del Excel."""
+    if fila is None:
+        return f"{d['hoja']}!?"
+    c1 = range_boundaries(d["ref"])[0]
+    j = next((i for i, c in enumerate(d["columnas"]) if norm(c) == col), None)
+    return f"{d['hoja']}!{get_column_letter(c1 + j) if j is not None else '?'}{fila}"
+
+
+def reportar_problemas(rep: Reporte, tabla: str, problemas: dict, d: dict):
+    """Valores que no calzan con el tipo de su columna (quedan vacíos en el JSON).
+
+    ERROR: texto en una columna numérica (p. ej. un número dañado por un reemplazo: '283""11267674'); el propio Excel
+    lo ignora al sumar. ADVERTENCIA: valores de error de Excel (#N/A, #DIV/0!…) en columnas numéricas y valores que
+    no calzan en columnas de fecha o de otro tipo. Todo queda en la sección 11 del reporte."""
+    previa = rep.secciones[-1][0] if rep.secciones else ""
+    rep.titulo(TIT_11)
+    rep.tablas_tipos.append(tabla)
     for col, vals in problemas.items():
-        ej = ", ".join(sorted({repr(str(x))[:24] for x in vals})[:4])
-        rep.adv(f"{tabla}: {len(vals)} valor(es) de '{col}' no tienen el tipo esperado y se exportan vacíos (ej.: {ej}).")
+        texto_en_num = [(f, v) for f, t, v in vals if t == N and isinstance(v, str) and not RE_ERROR_EXCEL.fullmatch(v)]
+        resto = [(f, v) for f, t, v in vals if not (t == N and isinstance(v, str) and not RE_ERROR_EXCEL.fullmatch(v))]
+        if texto_en_num:
+            rep.error(f"{tabla}: {len(texto_en_num)} celda(s) numérica(s) de '{col}' traen texto. El Excel las ignora al "
+                      f"sumar y el panel las dejaría vacías: corregir en el Excel.",
+                      [f"{celda_de(d, col, f)} = {v!r}" for f, v in texto_en_num])
+        if resto:
+            ej = ", ".join(sorted({repr(str(v))[:24] for _, v in resto})[:4])
+            rep.adv(f"{tabla}: {len(resto)} valor(es) de '{col}' no tienen el tipo esperado y se exportan vacíos (ej.: {ej}).",
+                    [f"{celda_de(d, col, f)} = {v!r}" for f, v in resto])
+        rep.problemas_tipos += len(vals)
+    rep.titulo(previa)
+
+
+def validar_visitas(rep: Reporte, s: dict):
+    """13. ERROR si un ejecutivo aparece más de una vez en el mismo mes y año, o si un mes es idéntico a otro
+    (mismos ejecutivos con las mismas visitas por semana: un bloque copiado sin actualizar). Los meses sin visitas
+    no se comparan (los meses vacíos pueden coincidir). Nota informativa: ejecutivos que dejan de aparecer
+    (esperado: dejaron la empresa)."""
+    rep.titulo(TIT_13)
+    ix = {c: i for i, c in enumerate(s["columnas"])}
+    sem = [ix[f"Semana {k}"] for k in range(1, 6)]
+    nombre_mes = lambda a, m: f"{MESES[int(m) - 1].lower()} {int(a)}" if es_num(m) and 1 <= int(m) <= 12 else f"mes {m!r} {a}"
+    por_mes = defaultdict(list)       # (año, n° mes) -> filas
+    for f in s["filas"]:
+        if es_num(f[ix["Año"]]) and es_num(f[ix["N° Mes"]]):
+            por_mes[(int(f[ix["Año"]]), int(f[ix["N° Mes"]]))].append(f)
+    # Ejecutivo repetido en el mismo mes
+    repetidos = []
+    for (a, m), filas in sorted(por_mes.items()):
+        cuenta = defaultdict(list)
+        for f in filas:
+            cuenta[(f[ix["Vendedor"]] or "").strip()].append(f[0])
+        repetidos += [f"{nombre_mes(a, m)}: {v or '(sin nombre)'} en las filas {', '.join(map(str, fs))}"
+                      for v, fs in cuenta.items() if len(fs) > 1]
+    if repetidos:
+        rep.error(f"Visitas_Total: {len(repetidos)} ejecutivo(s) repetido(s) en un mismo mes.", repetidos)
+    else:
+        rep.ok(f"Ningún ejecutivo repetido en un mismo mes ({len(por_mes)} meses revisados).")
+    # Meses idénticos: dos meses cuyos ejecutivos en común (al menos MIN_IGUALES con visitas) tienen exactamente las
+    # mismas visitas por semana. Se comparan solo los ejecutivos en común porque un bloque copiado puede traer uno
+    # menos (alguien que dejó la empresa).
+    MIN_IGUALES = 3
+    datos = {k: {(f[ix["Vendedor"]] or "").strip(): tuple(f[j] or 0 for j in sem) + (f[ix["Total"]] or 0,) for f in filas}
+             for k, filas in por_mes.items()}
+    claves = sorted(datos)
+    iguales = []
+    for i, a in enumerate(claves):
+        for b in claves[i + 1:]:
+            comunes = set(datos[a]) & set(datos[b])
+            con_visitas = [v for v in comunes if datos[a][v][-1]]
+            if len(con_visitas) >= MIN_IGUALES and all(datos[a][v] == datos[b][v] for v in comunes):
+                rango = lambda k: f"filas {min(f[0] for f in por_mes[k])}–{max(f[0] for f in por_mes[k])}"
+                iguales.append(f"{nombre_mes(*b)} ({rango(b)}) = {nombre_mes(*a)} ({rango(a)}): "
+                               f"{len(comunes)} ejecutivos en común con las mismas visitas por semana")
+    if iguales:
+        rep.error("Visitas_Total: hay meses con exactamente las mismas visitas por ejecutivo y semana "
+                  "(¿bloque copiado de otro mes?).", iguales)
+    else:
+        rep.ok(f"Ningún mes idéntico a otro ({len(claves)} meses comparados por pares).")
+    # Ejecutivos que dejan de aparecer: solo nota (esperado, dejaron la empresa)
+    if por_mes:
+        ultimo_global = max(por_mes)
+        ultimo = {}
+        for k, filas in por_mes.items():
+            for f in filas:
+                v = (f[ix["Vendedor"]] or "").strip()
+                if v and (v not in ultimo or k > ultimo[v]):
+                    ultimo[v] = k
+        dejan = sorted(((v, k) for v, k in ultimo.items() if k < ultimo_global), key=lambda x: (x[1], x[0]))
+        if dejan:
+            rep.info(f"Nota: ejecutivos que dejan de aparecer antes de {nombre_mes(*ultimo_global)} (esperado: dejaron "
+                     f"la empresa): " + "; ".join(f"{v} (último mes: {nombre_mes(*k)})" for v, k in dejan) + ".")
+
+
+def leer_ultima_visita(rep: Reporte, wb, defs: dict, s: dict | None):
+    """Fecha de los datos de Visitas = último día con visitas registradas en el registro de visitas
+    (VISITAS_REGISTRO: hoja 'Cobertura - TODOS'). Solo se lee la columna Fecha; el resto del registro (clientes,
+    contactos, comentarios) no se lee ni se exporta. Queda como un dato en el manifest.
+    ADVERTENCIA si el registro no está, si hay fechas ilegibles o si el mes de la última visita no es el último mes
+    con visitas de Visitas_Total."""
+    rep.titulo(TIT_13)
+    tabla, col = VISITAS_REGISTRO["tabla"], VISITAS_REGISTRO["columna"]
+    try:
+        d, filas, _, _ = leer_tabla(wb, defs, tabla, [col])
+    except TablaFaltante as e:
+        rep.adv(f"No se encontró el registro de visitas ({e}); el panel no mostrará la fecha de los datos de Visitas.")
+        return None
+    fechas, malas = [], []
+    for n, (v,) in filas:
+        if vacio(v):
+            continue
+        f = parse_fecha(v)
+        if f:
+            fechas.append(f.date())
+        else:
+            malas.append(f"{celda_de(d, col, n)} = {v!r}")
+    if malas:
+        rep.adv(f"Registro de visitas ({d['hoja']}): {len(malas)} fecha(s) ilegible(s); no cuentan para la fecha de los "
+                f"datos de Visitas.", malas)
+    if not fechas:
+        rep.adv(f"Registro de visitas ({d['hoja']}): sin fechas; el panel no mostrará la fecha de los datos de Visitas.")
+        return None
+    ultima = max(fechas)
+    rep.ok(f"Fecha de los datos de Visitas: {fecha_larga(ultima)} (última visita en '{d['hoja']}', "
+           f"{miles(len(fechas))} visitas registradas).")
+    if s:
+        ix = {c: i for i, c in enumerate(s["columnas"])}
+        con = [(int(f[ix["Año"]]), int(f[ix["N° Mes"]])) for f in s["filas"]
+               if es_num(f[ix["Año"]]) and es_num(f[ix["N° Mes"]]) and es_num(f[ix["Total"]]) and f[ix["Total"]] > 0]
+        if con and max(con) != (ultima.year, ultima.month):
+            a, m = max(con)
+            rep.adv(f"La última visita del registro es de {MESES[ultima.month - 1].lower()} {ultima.year}, pero el último "
+                    f"mes con visitas en Visitas_Total es {MESES[m - 1].lower()} {a}. Revisar que la tabla esté al día.")
+    return dict(fecha=ultima.isoformat(), hoja=d["hoja"], tabla=tabla, columna=col, visitas=len(fechas))
+
+
+TIT_11 = "11. Celdas numéricas con texto (tablas exportadas y Real_PPTO)"
+TIT_12 = "12. Números dañados por reemplazo en el libro de Facturacion (celdas con valor, no fórmulas)"
+TIT_13 = "13. Visitas: ejecutivo repetido en un mes, meses idénticos y fecha de los datos"
+# "283""11267674": dígitos con comillas en medio (quedó así tras un Ctrl+H que cambió ",0" por ""). Solo textos que
+# parecen números: dígitos, separadores, signo y comillas; así no se marcan glosas con pulgadas (ej. 'Monitor 27"').
+RE_NUMERO_DANADO = re.compile(r"[-+]?[\d.,\s]*\d[\"“”']+\d[\d.,\"“”'\s]*")
+
+
+def validar_numeros_danados(rep: Reporte, wb_f):
+    """12. ERROR si una celda con valor (no fórmula) de cualquier hoja del libro tiene un número dañado por reemplazo.
+    Las hojas que no se leen (HOJAS_PROHIBIDAS: sueldos y hojas de trabajo) quedan fuera."""
+    rep.titulo(TIT_12)
+    halladas, hojas = [], []
+    for ws in wb_f.worksheets:
+        if any(clave(ws.title).startswith(clave(h)) for h in HOJAS_PROHIBIDAS):
+            continue
+        hojas.append(ws.title)
+        for r, fila in enumerate(ws.iter_rows(values_only=True), start=1):
+            for c, v in enumerate(fila, start=1):
+                if (isinstance(v, str) and not v.startswith("=") and any(q in v for q in "\"“”'")
+                        and RE_NUMERO_DANADO.fullmatch(v.strip())):
+                    halladas.append(f"{ws.title}!{get_column_letter(c)}{r} = {v!r}")
+    if halladas:
+        rep.error(f"{len(halladas)} celda(s) con un número dañado (dígitos con comillas en medio). Escribir el número "
+                  f"correcto en cada celda.", halladas)
+    else:
+        rep.ok(f"Ninguna celda con números dañados en {len(hojas)} hojas revisadas "
+               f"(no se leen: {', '.join(HOJAS_PROHIBIDAS)}).")
 
 
 def codificar_diccionarios(columnas: list[str], filas: list[list], cols: list[str]) -> dict:
@@ -562,11 +731,11 @@ def procesar_tabla1(wb, defs, rep: Reporte):
     # ---- Salidas ----
     problemas = defaultdict(list)
     cols_f = ["_fila"] + [c for c, _ in T1_FACTURAS]
-    filas_f = [[n] + [convertir(v[ix[c]], t, problemas, c) for c, t in T1_FACTURAS] for n, v in facturas]
+    filas_f = [[n] + [convertir(v[ix[c]], t, problemas, c, n) for c, t in T1_FACTURAS] for n, v in facturas]
     dicc = codificar_diccionarios(cols_f, filas_f, T1_DICCIONARIOS)
     cols_p = ["_fila"] + [c for c, _ in T1_PROVISIONES]
-    filas_p = [[n] + [convertir(v[ix[c]], t, problemas, c) for c, t in T1_PROVISIONES] for n, v in provisiones]
-    reportar_problemas(rep, TABLA1, problemas)
+    filas_p = [[n] + [convertir(v[ix[c]], t, problemas, c, n) for c, t in T1_PROVISIONES] for n, v in provisiones]
+    reportar_problemas(rep, TABLA1, problemas, d)
 
     base = dict(tabla=TABLA1, hoja=d["hoja"], rango=d["ref"])
     salidas = {
@@ -593,17 +762,17 @@ def procesar_real_ppto(wb, defs, rep: Reporte):
     out, excluidas, vistos_excl = [], 0, set()
     ancho = {}  # (catalogo, partida) -> [12 valores]
     for n, v in filas:
-        cat, emp, par = (convertir(v[i], T, problemas, cols[i]) for i in range(3))
+        cat, emp, par = (convertir(v[i], T, problemas, cols[i], n) for i in range(3))
         if par is not None and clave(par) in excl:
             excluidas += 1
             vistos_excl.add(clave(par))
             continue
-        vals = [convertir(x, N, problemas, cols[3 + i]) for i, x in enumerate(v[3:])]
+        vals = [convertir(x, N, problemas, cols[3 + i], n) for i, x in enumerate(v[3:])]
         ancho[(cat, par)] = vals
         for i, x in enumerate(vals):
             if x is not None:  # Power BI también descarta los vacíos al despivotear
                 out.append([n, cat, emp, par, i + 1, MESES[i], x])
-    reportar_problemas(rep, REAL_PPTO, problemas)
+    reportar_problemas(rep, REAL_PPTO, problemas, d)
     faltan_excl = [p for p in PARTIDAS_EXCLUIDAS if clave(p) not in vistos_excl]
     salida = dict(tabla=REAL_PPTO, hoja=d["hoja"], rango=d["ref"], unidad="MM$",
                   nota="Despivoteada (una fila por mes con valor). Excluye: " + "; ".join(PARTIDAS_EXCLUIDAS) + ".",
@@ -862,7 +1031,6 @@ RE_ASSET = re.compile(r'((?:src|href)=")(assets/(?:js|css)/[\w.-]+\.(?:js|css))(
 def versionar_assets():
     """Agrega ?v=<hash del contenido> a los .js y .css de docs/index.html, para que el navegador no use
     una versión vieja del código después de una actualización (no toca los datos ni la lógica)."""
-    import hashlib
     idx = DIR_DOCS / "index.html"
     html = idx.read_text(encoding="utf-8")
     def sub(m):
@@ -898,8 +1066,11 @@ def copiar_laminas(rep: Reporte, escribir: bool):
             titulo = re.sub(r"[_-]+", " ", titulo).strip()
             titulo = (titulo[:1].upper() + titulo[1:]) if titulo else p.stem
             m = re.match(r"^(\d+)", p.stem)
+            datos = p.read_bytes()
+            # version: el panel la agrega como ?v= para que una lámina reemplazada con el mismo nombre no salga del caché
             lista.append(dict(archivo=f"laminas/{sec}/{p.name}", titulo=titulo,
-                              orden=int(m.group(1)) if m else None))
+                              orden=int(m.group(1)) if m else None,
+                              version=hashlib.sha1(datos).hexdigest()[:8], bytes=len(datos)))
         if escribir:
             destino.mkdir(parents=True, exist_ok=True)
             vigentes = {p.name for p in archivos}
@@ -979,8 +1150,8 @@ def main() -> int:
             faltantes.append(str(e))
             continue
         problemas = defaultdict(list)
-        out = [[n] + [convertir(v[i], t, problemas, c) for i, (c, t) in enumerate(cfg["columnas"])] for n, v in filas]
-        genericas.append((cfg, problemas))
+        out = [[n] + [convertir(v[i], t, problemas, c, n) for i, (c, t) in enumerate(cfg["columnas"])] for n, v in filas]
+        genericas.append((cfg, problemas, d))
         salidas[cfg["salida"]] = dict(tabla=cfg["tabla"], hoja=d["hoja"], rango=d["ref"],
                                       columnas=["_fila"] + cols, filas=out)
         metas[cfg["salida"]] = dict(filas_excel=n_excel, vacias=vacias)
@@ -1019,6 +1190,7 @@ def main() -> int:
             if "semanal" in salidas:
                 validar_mismo_mes_aa(rep, salidas["semanal"], por_dia, recurrencia, ref, ref)
             validar_formulas_delta(rep, wb_formulas, defs["facturacion"])
+            validar_numeros_danados(rep, wb_formulas)
         finally:
             wb_formulas.close()
 
@@ -1039,8 +1211,12 @@ def main() -> int:
     else:
         rep.titulo("Controles adicionales")
 
-    for cfg, problemas in genericas:
-        reportar_problemas(rep, cfg["tabla"], problemas)
+    for cfg, problemas, d in genericas:
+        reportar_problemas(rep, cfg["tabla"], problemas, d)
+    rep.titulo(TIT_11)
+    if not rep.problemas_tipos:
+        rep.ok(f"Todas las celdas numéricas de {len(rep.tablas_tipos)} tablas tienen números o están vacías.")
+    rep.titulo("Controles adicionales")
     notas = []  # transformaciones de valores hechas por el build; quedan en el manifest
     if "visitas" in salidas and VISITAS_MES_MINUSCULAS:
         s = salidas["visitas"]
@@ -1055,6 +1231,9 @@ def main() -> int:
         s["nota"] = "La columna Mes se pasa a minúsculas en el build; el resto va tal como viene del Excel."
         notas.append(nota)
         rep.info("Nota: " + nota)
+    if "visitas" in salidas:
+        validar_visitas(rep, salidas["visitas"])
+    visitas_datos = leer_ultima_visita(rep, libros["visitas"], defs["visitas"], salidas.get("visitas"))
 
     # ---- Validación 7: columnas de propietario con fechas = encabezados corridos ----
     rep.titulo("7. TecService: 'Propietario de oportunidad' no contiene fechas (encabezados corridos)")
@@ -1105,6 +1284,7 @@ def main() -> int:
             semana_corte=dict(desde=lunes.isoformat(), hasta=fecha_corte.isoformat(),
                               texto=semana_texto(lunes, fecha_corte)),
             semana_aa=dict(celda=f"{REAL_PPTO}!{CELDA_SEMANA_AA}", semana=semana_aa),
+            visitas_datos=visitas_datos,   # último día con visitas registradas (registro de visitas)
             anio_en_curso=fecha_corte.year,
             tablas=tablas_manifest,
             totales_control=totales,

@@ -226,8 +226,8 @@
       cont.append(h('div', null,
         P.nota('* Los valores solo representan montos hasta la semana actual.'),
         P.nota('* La suma de provisiones más descuentos está actualizada a la fecha de actualización del Excel.'),
-        aa ? P.nota('* Año anterior acumulado hasta la semana ' + aa.semana + ' del año (corte por número de semana, ' + aa.celda + '): del '
-          + F.fecha(aa.anio + '-01-01') + ' al ' + F.fecha(aa.hasta) + '.') : null));
+        aa ? h('p', { class: 'nota' }, '* Año anterior acumulado hasta la semana ' + aa.semana + ' del año (corte por número de semana, ' + aa.celda + '): del ',
+          h('span', { class: 'sin-corte', text: F.fecha(aa.anio + '-01-01') }), ' al ', h('span', { class: 'sin-corte', text: F.fecha(aa.hasta) }), '.') : null));
     },
   });
 
@@ -492,14 +492,15 @@
 
       // Gráfico: principales por ingresos (como "Ventas por cliente" de P11 y el Top 10 de productos de P13)
       const top = [...grupos].filter((g) => g.ing > 0).sort((a, b) => b.ing - a.ing).slice(0, pest.top);
-      const gTop = h('div', { class: 'grafico', style: 'height:' + (40 + top.length * 30) + 'px', role: 'img', 'aria-label': pest.t + ' con mayores ingresos. Los valores están en la tabla.' });
+      const ejeTop = P.ejeBarrasH(top.map((g) => nombre(g) + (inter(g) ? ' (intercompañía)' : '')), { ancho: 150, fila: 30 });
+      const gTop = h('div', { class: 'grafico', style: 'height:' + (28 + ejeTop.top + top.length * ejeTop.fila) + 'px', role: 'img', 'aria-label': pest.t + ' con mayores ingresos. Los valores están en la tabla.' });
       P.grafico(gTop, {
-        grid: P.ejes.rejilla({ right: 40 }),
+        grid: P.ejes.rejilla({ right: 40, top: ejeTop.top }),
         tooltip: P.tipEje({ dec: 1 }),
-        yAxis: P.ejes.cat(top.map((g) => nombre(g) + (inter(g) ? ' (intercompañía)' : '')), { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: 150, overflow: 'truncate' } }),
+        yAxis: ejeTop.yAxis,
         xAxis: P.ejes.val(),
         series: [{
-          name: 'Ingresos', type: 'bar', data: top.map((g) => g.ing / 1e6), barMaxWidth: 18,
+          name: 'Ingresos', type: 'bar', data: top.map((g) => g.ing / 1e6), barMaxWidth: ejeTop.barra,
           itemStyle: { color: t.css('--acento'), borderRadius: [0, 3, 3, 0] },
           label: { show: true, position: 'right', fontSize: 11, color: t.texto2, formatter: (p) => F.num(p.value, 1) },
         }],
@@ -511,7 +512,7 @@
       const pctRojo = (v) => (v === null ? '' : v < 0 ? h('span', { class: 'baja', text: F.pct(v) }) : F.pct(v));
       const celdaNombre = (g) => (inter(g) ? h('span', null, nombre(g), ' ', h('span', { class: 'etiqueta', text: 'Intercompañía' })) : nombre(g));
       const cols = [{ t: pest.etq, v: celdaNombre }];
-      if (pest.v === 'productos') cols.push({ t: 'Marca', v: (g) => g.marcas.join(' · ') });
+      if (pest.v === 'productos') cols.push({ t: 'Marca', texto: true, v: (g) => g.marcas.join(' · ') });
       if (porAnio) {
         x.anios.forEach((a) => cols.push(
           { t: 'Ingresos ' + a, v: (g) => (g.porAnio[a] ? F.clp(g.porAnio[a].ing) : '') },
@@ -586,14 +587,15 @@
   /** Barras horizontales. series: [{nombre, datos, tok}]; apilado; dec; unidad; etiqueta(v, i) para el rótulo al final. */
   function barrasH({ categorias, series, apilado, dec = 0, unidad = '', etiqueta, ancho = 150, alto = 30, aria }) {
     const t = P.t;
-    const g = h('div', { class: 'grafico', style: 'height:' + (56 + categorias.length * alto) + 'px', role: 'img', 'aria-label': (aria || 'Gráfico de barras') + '. Los valores están en la tabla.' });
+    const eje = P.ejeBarrasH(categorias, { ancho, fila: alto });
+    const g = h('div', { class: 'grafico', style: 'height:' + (44 + eje.top + categorias.length * eje.fila) + 'px', role: 'img', 'aria-label': (aria || 'Gráfico de barras') + '. Los valores están en la tabla.' });
     P.grafico(g, {
-      grid: P.ejes.rejilla({ right: etiqueta ? 64 : 16 }),
+      grid: P.ejes.rejilla({ right: etiqueta ? 64 : 16, top: eje.top }),
       tooltip: P.tipEje({ dec, unidad, total: apilado && series.length > 1 }),
-      yAxis: P.ejes.cat(categorias, { inverse: true, axisLabel: { color: t.texto2, fontSize: 11.5, width: ancho, overflow: 'truncate' } }),
+      yAxis: eje.yAxis,
       xAxis: P.ejes.val(dec === 0 ? { minInterval: 1 } : undefined),   // conteos: sin marcas fraccionarias repetidas
       series: series.map((s, i) => ({
-        name: s.nombre, type: 'bar', stack: apilado ? 'a' : undefined, data: s.datos, barMaxWidth: 18,
+        name: s.nombre, type: 'bar', stack: apilado ? 'a' : undefined, data: s.datos, barMaxWidth: eje.barra,
         itemStyle: { color: t.css(s.tok), borderColor: t.superficie, borderWidth: apilado ? 1 : 0, borderRadius: apilado ? 0 : [0, 3, 3, 0] },
         label: etiqueta && i === series.length - 1 ? { show: true, position: 'right', fontSize: 11, color: t.texto2, formatter: (p) => etiqueta(p.value, p.dataIndex) } : undefined,
         emphasis: { focus: 'series' },
@@ -604,8 +606,6 @@
   const narrativa = (...partes) => h('p', { class: 'narrativa' }, partes);
   const b = (txt) => h('b', { text: txt });
   const listaY = (arr) => (arr.length <= 1 ? arr.join('') : arr.slice(0, -1).join(', ') + ' y ' + arr[arr.length - 1]);
-  const mesCorte = (ctx) => C.MESES[Number(ctx.manifest.fecha_corte.slice(5, 7)) - 1].toLowerCase();
-
   /* ================================================================ 8. Visitas (P28) */
   P.registrar({
     id: 'visitas', titulo: 'Visitas', nav: 'Visitas', unidad: 'visitas', datos: ['visitas'],
@@ -614,24 +614,54 @@
       const v = ctx.d.visitas;
       const anios = C.unicos(v.map((r) => r['Año'])).sort();
       const anio = anios.includes(ctx.estado.anio) ? ctx.estado.anio : anios[anios.length - 1];
-      const meses = C.mesesVisitas(v, anio);
+      const evo = C.visitasPorMes(v, anio);
+      const conVis = evo.filter((m) => m.total > 0);
+      const sel = evo.find((m) => m.mes === ctx.estado.mesV) || conVis[conVis.length - 1] || evo[evo.length - 1];
       return [
         P.filtroChips({ etiqueta: 'Año', clave: 'anio', opciones: anios.map((a) => ({ v: a, t: String(a) })) }),
-        P.filtroChips({ etiqueta: 'Mes', clave: 'mesV', desliza: true, opciones: meses.map((m) => ({ v: m.mes, t: m.mes.charAt(0).toUpperCase() + m.mes.slice(1, 3) })) }),
+        P.filtroChips({ etiqueta: 'Mes', clave: 'mesV', desliza: true, valor: sel ? sel.mes : '',
+          opciones: evo.map((m) => ({ v: m.mes, t: m.mes.charAt(0).toUpperCase() + m.mes.slice(1, 3) })) }),
       ];
     },
     render(cont, ctx) {
       const v = ctx.d.visitas, t = ctx.t, e = ctx.estado;
       const anios = C.unicos(v.map((r) => r['Año'])).sort();
       const anio = anios.includes(e.anio) ? e.anio : anios[anios.length - 1];
-      const meses = C.mesesVisitas(v, anio);
-      const mesSel = meses.find((m) => m.mes === e.mesV) || meses.find((m) => m.mes === mesCorte(ctx)) || meses[meses.length - 1];
+      const evo = C.visitasPorMes(v, anio);   // todos los meses del archivo, también los que están en 0
+      // Mes por defecto: el último con visitas > 0 (no el último bloque del archivo, que puede venir en 0)
+      const conVis = evo.filter((m) => m.total > 0);
+      const mesSel = evo.find((m) => m.mes === e.mesV) || conVis[conVis.length - 1] || evo[evo.length - 1];
+      const vd = ctx.manifest.visitas_datos;
+      // Fechas de los datos: Visitas (último día con visitas) y Facturación (corte del encabezado)
+      cont.append(h('p', { class: 'fechas-datos' },
+        'Datos de visitas al ', b(vd ? F.fecha(vd.fecha) : 's/i'), vd ? ' (último día con visitas registradas)' : ' (no se pudo leer el registro de visitas)',
+        h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('br', { class: 'solo-movil' }),
+        'Facturación al ', b(F.fecha(ctx.manifest.fecha_corte)), ' (fecha de corte)'));
       if (!mesSel) { cont.append(P.tarjeta('Sin datos', null, P.nota('No hay visitas registradas para ' + anio + '.'))); return; }
       const mes = mesSel.mes;
       const x = C.visitas(v, { anio, mes });
       const T = x.total;
       const nomMes = mes + ' ' + anio;
-      const enCurso = anio === ctx.manifest.anio_en_curso && mes === mesCorte(ctx);
+      const enCurso = vd ? anio === Number(vd.fecha.slice(0, 4)) && mesSel.n === Number(vd.fecha.slice(5, 7)) : false;
+
+      // Evolución mensual (se muestra también cuando el mes elegido no tiene visitas)
+      const gEvo = h('div', { class: 'grafico', role: 'img', 'aria-label': 'Visitas por mes del año. Los valores están en la tabla.' });
+      P.grafico(gEvo, {
+        grid: P.ejes.rejilla(),
+        tooltip: P.tip({ trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => { const r = evo[ps[0].dataIndex]; return '<b>' + r.mes + ' ' + anio + '</b><br>' + (r.total ? F.num(r.total) + ' visitas · ' + F.num(r.kpi, 2) + ' por día' : 'sin visitas registradas'); } }),
+        xAxis: P.ejes.cat(evo.map((r) => r.mes.charAt(0).toUpperCase() + r.mes.slice(1, 3))),
+        yAxis: P.ejes.val(),
+        series: [{ name: 'Visitas', type: 'bar', barMaxWidth: 28, data: evo.map((r) => ({ value: r.total, itemStyle: { color: t.css(r.mes === mes ? '--acento' : '--gris-3'), borderRadius: [3, 3, 0, 0] } })),
+          label: { show: true, position: 'top', fontSize: 10.5, color: t.texto2, formatter: (p) => (evo[p.dataIndex].total ? F.num(evo[p.dataIndex].kpi, 1) : '') } }],
+      });
+      const tarjetaEvo = P.tarjeta('Visitas por mes', 'visitas · ' + anio, gEvo, P.nota('Sobre cada barra, visitas por día del mes. En azul, el mes elegido.'));
+
+      if (!T.total) {
+        cont.append(P.tarjeta('Sin visitas registradas', 'visitas · ' + nomMes,
+          P.nota(nomMes.charAt(0).toUpperCase() + nomMes.slice(1) + ' está en el archivo de Visitas (' + F.num(x.ejecutivos.length) + ' ejecutivos, '
+            + F.num(T.dias) + ' días efectivos) pero sin visitas registradas.')), tarjetaEvo);
+        return;
+      }
       const pill = (r) => {
         if (r.kpi === null) return '';
         const col = C.colorKpi(r.cumplimiento);
@@ -666,21 +696,11 @@
 
       // Cobertura (P28: torta por ejecutivo) como barras ordenadas con participación
       const cob = x.ejecutivos.filter((r) => r.total > 0).sort((a, b2) => b2.total - a.total);
-      const evo = C.visitasPorMes(v, anio);
-      const gEvo = h('div', { class: 'grafico', role: 'img', 'aria-label': 'Visitas por mes del año. Los valores están en la tabla.' });
-      P.grafico(gEvo, {
-        grid: P.ejes.rejilla(),
-        tooltip: P.tip({ trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => { const r = evo[ps[0].dataIndex]; return '<b>' + r.mes + ' ' + anio + '</b><br>' + F.num(r.total) + ' visitas · ' + F.num(r.kpi, 2) + ' por día'; } }),
-        xAxis: P.ejes.cat(evo.map((r) => r.mes.charAt(0).toUpperCase() + r.mes.slice(1, 3))),
-        yAxis: P.ejes.val(),
-        series: [{ name: 'Visitas', type: 'bar', barMaxWidth: 28, data: evo.map((r) => ({ value: r.total, itemStyle: { color: t.css(r.mes === mes ? '--acento' : '--gris-3'), borderRadius: [3, 3, 0, 0] } })),
-          label: { show: true, position: 'top', fontSize: 10.5, color: t.texto2, formatter: (p) => F.num(evo[p.dataIndex].kpi, 1) } }],
-      });
       cont.append(h('div', { class: 'rejilla dos' },
         P.tarjeta('Cobertura: participación de cada ejecutivo', 'visitas · ' + nomMes,
           ...barrasH({ categorias: cob.map((r) => r.vendedor), series: [{ nombre: 'Visitas', datos: cob.map((r) => r.total), tok: '--acento' }], unidad: 'visitas',
             etiqueta: (val) => F.num(val) + ' · ' + F.pct(val / T.total, 1), aria: 'Visitas por ejecutivo' })),
-        P.tarjeta('Visitas por mes', 'visitas · ' + anio, gEvo, P.nota('Sobre cada barra, visitas por día del mes. En azul, el mes elegido.'))));
+        tarjetaEvo));
 
       cont.append(P.nota('* Los días laborales efectivos corresponden a los días en los cuales los ejecutivos podrían haber realizado visitas. Para todos los meses, excepto el mes en curso, este valor se encuentra ajustado considerando vacaciones, días administrativos, licencias médicas y participación en congresos o ferias. Para el mes en curso se considera provisoriamente el total de días hábiles del mes, hasta contar con el dato final al cierre.'));
     },
@@ -717,8 +737,8 @@
           { t: 'Días desde última gestión (prom.)', v: (p) => F.num(p.mediaGestion, 1) }, { t: 'Días desde última gestión (máx.)', v: (p) => F.num(p.maxGestion, 1) }], filas: props })),
       P.tarjeta('Casos abiertos por cliente', 'casos', P.tabla({ cols: [{ t: 'Cliente', v: (c) => c.k || '(sin cliente)' }, { t: 'Casos', v: (c) => F.num(c.v) }], filas: a.porCliente }))));
     cont.append(P.tarjeta('Detalle de casos abiertos', 'días', P.tabla({
-      cols: [{ t: 'Caso', v: (r) => r['Número del caso'] }, { t: 'Cliente', v: (r) => r['Nombre del cliente'] || '(sin cliente)' }, { t: 'Propietario', v: (r) => r['Propietario del caso'] },
-        { t: 'Estado', v: (r) => r.Estado }, { t: 'Días abierto', v: (r) => F.num(r['Días Abierto'], 1) }, { t: 'Días desde última gestión', v: (r) => F.num(r['Días desde última gestión'], 1) }],
+      cols: [{ t: 'Caso', v: (r) => r['Número del caso'] }, { t: 'Cliente', texto: true, v: (r) => r['Nombre del cliente'] || '(sin cliente)' }, { t: 'Propietario', texto: true, v: (r) => r['Propietario del caso'] },
+        { t: 'Estado', texto: true, v: (r) => r.Estado }, { t: 'Días abierto', v: (r) => F.num(r['Días Abierto'], 1) }, { t: 'Días desde última gestión', v: (r) => F.num(r['Días desde última gestión'], 1) }],
       filas: a.casos,
     })));
     cont.append(h('div', null,
@@ -855,8 +875,5 @@
     },
   });
 
-  /* ================================================ 10: fase siguiente */
-  [
-    ['laminas', 'Pipeline e inventario', 'Pipeline', 'Fase 5'],
-  ].forEach(([id, titulo, nav, fase]) => P.registrar({ id, titulo, nav, pendiente: fase }));
+  /* Secciones 10 y 11 (láminas de Pipeline e Inventario): laminas.js */
 })();
